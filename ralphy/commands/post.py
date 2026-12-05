@@ -71,6 +71,10 @@ def run_run(args) -> Output:
     from ..post import run as runner
 
     data = runner.run(args.id, due=args.due, account=args.account)
+    if args.notify:
+        from ..post import timer
+
+        timer.alert(data)
     if not data["results"]:
         return Output(data, "Nothing approved is due.")
     lines = []
@@ -147,6 +151,8 @@ def register(subparsers) -> None:
     run.add_argument("id", nargs="?", metavar="post-id", help="one post (approved, or failed/needs_login to retry)")
     run.add_argument("--due", action="store_true", help="every approved post whose time has come")
     run.add_argument("--account", help="with --due: only this account")
+    run.add_argument("--notify", action="store_true",
+                     help="macOS: a notification when a post ends signed out, failed or unknown (the timer passes it)")
     run.set_defaults(handler=run_run)
 
     listing = sub.add_parser("list", help="posts across accounts")

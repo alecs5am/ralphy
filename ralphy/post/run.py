@@ -4,7 +4,8 @@
 `needs_login` rows, which stopped before the final click). For each row, under the profile lock:
 
 1. static checks (platform entry, paused, handle, render file, caption): `failed` with the reason, or
-   skipped and left `approved` when the profile is paused, busy or has an unresolved `unknown` post;
+   skipped and left `approved` when the profile is paused, busy, has an unresolved `unknown` post or (with
+   `--due`) was last read signed out;
    the render is cloned to `RALPHY_CACHE_DIR/post/<post-id>.mp4` and checked again, and that copy is what
    uploads, so a re-render of `render.mp4` during the upload cannot change the file;
 2. `uploading`; Chrome opens the profile at the platform home; the session check writes the platform's
@@ -83,7 +84,7 @@ def login(account_ref: str, platform_name: str, handle: str | None = None,
     with browser.open_profile(profile) as session:
         page = session.page()
         browser.goto(page, platform.home)
-        state = recipes.safe_session(recipe, session.context, page)
+        state = recipes.settled_session(recipe, session.context, page)
         if state.state != "ok":
             browser.goto(page, platform.login_url)
         deadline = time.monotonic() + max(timeout_minutes, 0) * 60
@@ -128,7 +129,7 @@ def _check_one(account: model.Account, entry: dict) -> dict:
         page = session.page()
         error = browser.goto(page, platform.home)
         state = recipes.Session("unknown", None, f"could not open {platform.home}: {error}") if error \
-            else recipes.safe_session(recipe, session.context, page)
+            else recipes.settled_session(recipe, session.context, page)
         status, detail = _bind(profile, state)
     _set_status(account, platform.name, status)
     return {**_entry_summary(account, profiles.find(account, platform.name) or entry), "session": state.state,
@@ -267,7 +268,7 @@ def _upload(account: model.Account, row: dict, entry: dict, platform: platforms.
         error = browser.goto(page, platform.home)
         if error:
             return settle("failed", f"open-home: {error}")
-        state = recipes.safe_session(recipe, session.context, page)
+        state = recipes.settled_session(recipe, session.context, page)
         status, detail = _bind(profile, state)
         _set_status(account, platform.name, status)
         if status == "needs_login":
@@ -308,8 +309,12 @@ def _upload(account: model.Account, row: dict, entry: dict, platform: platforms.
         return settle("failed", f"{stage}: {message}")
 
 
-def run_one(account: model.Account, row: dict) -> dict:
-    """Run one row; returns its result. Raises only for problems that stop every post (no Chrome, ...)."""
+def run_one(account: model.Account, row: dict, due: bool = False) -> dict:
+    """Run one row; returns its result. Raises only for problems that stop every post (no Chrome, ...).
+
+    `due` (the timer's `--due`) leaves the row `approved` while its profile's last session check said
+    `needs_login`: opening Chrome again would only turn every later scheduled post `needs_login` too. The row
+    goes out on the first run after `account login` (or `account check`) reads the profile signed in."""
     post_id = row["id"]
     base = _base(account, row)
 
@@ -331,6 +336,10 @@ def run_one(account: model.Account, row: dict) -> dict:
     if entry.get("status") == "paused":
         return skip(f"{account.slug}:{platform.name} is paused (`ralphy account resume {account.slug} "
                     f"{platform.name}`)")
+    if due and entry.get("status") == "needs_login":
+        return skip(f"{account.slug}:{platform.name} was signed out at {entry.get('checked_at') or 'the last check'}; "
+                    f"the post waits until the owner signs in with `ralphy account login {account.slug} "
+                    f"{platform.name}`")
     blocker = next((r for r in posts.read(account) if r.get("platform") == platform.name
                     and r.get("status") == "unknown" and r.get("id") != post_id), None)
     if blocker:
@@ -404,7 +413,7 @@ def run(post_id: str | None = None, due: bool = False, account: str | None = Non
             results.append({**_base(acct, row), "status": row.get("status"), "skipped": stopped[key]})
             continue
         try:
-            result = run_one(acct, row)
+            result = run_one(acct, row, due=True)
         except RalphyError as exc:
             halted = f"{exc.message} ({exc.hint})" if exc.hint else exc.message
             results.append({**_base(acct, row), "status": row.get("status"), "skipped": halted})

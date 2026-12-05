@@ -384,6 +384,25 @@ def test_run_signed_out_is_needs_login_then_retries_after_login(posting, monkeyp
     assert _row(account, pid)["status"] == "published"
 
 
+def test_run_due_waits_for_a_signed_out_profile_instead_of_burning_its_posts(posting, monkeypatch):
+    run, account = posting["run"], posting["account"]
+    fake = use_browser(monkeypatch, FakeSession)
+    recipe = use_recipe(monkeypatch, FakeRecipe(state="needs_login"))
+    first = _approved(run)
+    later = _approved(run, "--again")
+    data = run("--json", "post", "run", "--due").json
+    assert [r.get("status") for r in data["results"]] == ["needs_login", "approved"]
+    assert "ended needs_login" in data["results"][1]["skipped"]
+    opened = len(fake.opened)
+    waiting = run("--json", "post", "run", "--due").json["results"]  # the next timer tick
+    assert [r["id"] for r in waiting] == [later] and "account login ui-effects tiktok" in waiting[0]["skipped"]
+    assert len(fake.opened) == opened and _row(account, later)["status"] == "approved"  # no Chrome, not burned
+    recipe.state = "ok"
+    assert run("--json", "post", "run", first).json["results"][0]["status"] == "published"  # by id it still tries
+    assert run("--json", "post", "run", "--due").json["counts"] == {"published": 1}  # signed in again: it goes out
+    assert _row(account, later)["status"] == "published"
+
+
 def test_run_unreadable_session_and_another_user_never_post(posting, monkeypatch):
     run = posting["run"]
     use_browser(monkeypatch, FakeSession)

@@ -15,7 +15,6 @@ retention and watch time, appended to `analytics.jsonl` (see `analytics.py`).
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 
 from .. import files, model
@@ -190,11 +189,7 @@ def _fetch_one(account: model.Account, entry: dict, posted: dict[tuple[str, str]
         page = session.page()
         error = browser.goto(page, platform.home)
         state = recipes.Session("unknown", None, error) if error else \
-            recipes.safe_session(recipe, session.context, page)
-        deadline = time.monotonic() + 20  # Studio lands on /channel/<id> a moment after the first load
-        while not error and state.state == "unknown" and time.monotonic() < deadline:
-            page.wait_for_timeout(1_000)
-            state = recipes.safe_session(recipe, session.context, page)
+            recipes.settled_session(recipe, session.context, page)
         if state.state != "ok":
             return {**summary, "skipped": f"session {state.state}: {state.detail or 'sign in again'}"}
         found = _dedupe(COLLECTORS[platform.name](page, entry["handle"], state.user_id))

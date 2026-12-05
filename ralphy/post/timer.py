@@ -6,10 +6,13 @@
 launcher of the install that turned it on, with this process's PATH and Ralphy folders, so it posts from
 the same home and profiles. launchd never starts the job while the previous run is still going, and a run
 missed while the Mac slept starts on wake. On other systems `on` explains the cron line to add instead.
+The job passes `--notify`, so a post that needs the owner (signed out, failed, unknown) shows a macOS
+notification instead of only a line in `timer.log`.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import plistlib
 import subprocess
@@ -57,7 +60,7 @@ def job(minutes: int) -> dict:
     }
     return {
         "Label": LABEL,
-        "ProgramArguments": [str(launcher()), "post", "run", "--due"],
+        "ProgramArguments": [str(launcher()), "post", "run", "--due", "--notify"],
         "StartInterval": minutes * 60,
         "RunAtLoad": True,
         "ProcessType": "Interactive",  # posting drives a visible Chrome window
@@ -66,6 +69,34 @@ def job(minutes: int) -> dict:
         "StandardErrorPath": str(log_path()),
         "WorkingDirectory": str(paths.home()),
     }
+
+
+def alert(data: dict) -> str | None:
+    """Show a macOS notification when a `post run` result needs the owner: a post that ended `needs_login`,
+    `failed` or `unknown`. Each of these happens once per post (a signed-out profile's later posts wait as
+    skipped rows), so the timer does not repeat it every run. Returns the message, or None when nothing needs
+    the owner. Never raises: a notification problem must not fail the run."""
+    lines = []
+    for result in data.get("results") or []:
+        if result.get("skipped"):
+            continue
+        where = f"{result.get('account')}:{result.get('platform')}"
+        status = result.get("status")
+        if status == "needs_login":
+            lines.append(f"{where} is signed out: ralphy account login {result.get('account')} "
+                         f"{result.get('platform')}")
+        elif status in ("failed", "unknown"):
+            lines.append(f"{result.get('id')} {status} on {where}")
+    if not lines:
+        return None
+    message = "; ".join(dict.fromkeys(lines)) + ". Details: ralphy post list"
+    if sys.platform == "darwin":
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(["osascript", "-e", "on run argv",
+                            "-e", "display notification (item 1 of argv) with title (item 2 of argv)",
+                            "-e", "end run", message, "Ralphy: a post needs you"],
+                           capture_output=True, timeout=15, check=False)
+    return message
 
 
 def _cron_hint(minutes: int) -> str:
