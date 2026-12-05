@@ -1,0 +1,160 @@
+# The tag vocabulary of the content map (`ralphy map`). One schema for every account, so videos of
+# different accounts sit on one map and in one matrix. Agents tag each video with exactly one value per
+# field, copied from `values`, plus a short quote and the channel it came from (see `channels`).
+# The fallback is the answer when nothing fits; its quote and channel are empty strings.
+# Changing a value renames a cell: bump `version` and retag (`ralphy map prepare --all`).
+version: 1
+
+channels:
+  sheet: "you looked at the contact sheet; the quote describes what you saw in at most 12 words"
+  notes: "the brief and decisions in notes.md, quoted verbatim"
+  composition: "on-screen text from the composition (index.html), quoted verbatim"
+  title: "the video title, quoted verbatim"
+  caption: "the post caption, quoted verbatim"
+  transcript: "spoken words, quoted verbatim"
+
+fields:
+  - id: format
+    label: Format
+    group: Idea
+    hint: how the video is made, not what it is about
+    values:
+      - [Component loop, "one interface or type mechanism animates and loops; no story around it"]
+      - [Product ad, "an app or product story with an action, a benefit and a result"]
+      - [Brand identity, "a wordmark, type, materials or a branded world in motion"]
+      - [Generative art, "ASCII, glyph, particle or procedural artwork is the subject"]
+      - [List or carousel, "several items in a row, a grid or a carousel (top 10, 30 best)"]
+      - [Screen demo, "a real tool or site used on screen"]
+      - [Film edit, "film clips or archive footage telling a story"]
+      - [Talking head, "a person speaks to the camera"]
+    fallback: Other format
+
+  - id: hook
+    label: Hook
+    group: Idea
+    hint: what the first two seconds do
+    values:
+      - [Payoff first, "opens on the most striking frame or the finished result"]
+      - [Build from zero, "starts empty or static and the thing assembles"]
+      - [Number promise, "a count or list promise in the first line (30 best, 10 styles)"]
+      - [Bold claim, "a headline statement or provocation as text or voice"]
+      - [Question, "asks the viewer something"]
+      - [Interaction, "a cursor, tap or input triggers the first motion"]
+      - [Story cold open, "drops into a scene, a fact or a character"]
+    fallback: No clear hook
+
+  - id: subject
+    label: Subject
+    group: Idea
+    hint: what the video is about
+    values:
+      - [Interface, "UI components, controls, app screens"]
+      - [Typography, "letters, numerals and type as the material"]
+      - [Brand, "a brand, logo or identity"]
+      - [ASCII and glyphs, "characters and code as imagery"]
+      - [AI tools, "Claude, agents, prompts, plugins, AI workflows"]
+      - [Product, "a consumer product or service being sold"]
+      - [Film and pop culture, "movies, actors, scenes, celebrities"]
+      - [Objects and nature, "flowers, gems, hands, everyday things"]
+    fallback: Other subject
+
+  - id: promise
+    label: Promise
+    group: Idea
+    hint: what the viewer gets for watching to the end
+    values:
+      - [Satisfying motion, "the motion itself is the reward"]
+      - [Get the recipe, "the prompt, code or file is offered"]
+      - [Learn a technique, "explains how something is done"]
+      - [Discover tools, "a list or demo of tools, plugins or effects to use"]
+      - [Story, "a story or fact to follow to the end"]
+      - [Inspiration, "a look or a style to admire"]
+    fallback: Not clear
+
+  - id: cta
+    label: Call to action
+    group: Idea
+    hint: what the video itself asks the viewer to do
+    values:
+      - [Comment keyword, "comment a word (PROMPT) to get something in DM"]
+      - [Follow, "follow the account"]
+      - [Link or bio, "go to a link or the bio"]
+      - [Save or share, "save or send the video"]
+    fallback: No call to action
+
+  - id: text
+    label: On-screen text
+    group: Craft
+    hint: the role text plays on screen
+    values:
+      - [No text, "no words on screen apart from a tiny watermark"]
+      - [Title only, "one label or title card"]
+      - [Subtitles, "captions of the spoken words"]
+      - [Headlines, "text cards carry the message"]
+      - [Text is the art, "kinetic type or glyphs are the visuals"]
+    fallback: Not clear
+
+  - id: sound
+    label: Sound
+    group: Craft
+    values:
+      - [Music, "a music track and little else"]
+      - [Voice and music, "a voice-over or speech over music"]
+      - [Sound effects, "clicks, whooshes and hits lead the track"]
+      - [Original audio, "the reference's or the footage's own soundtrack, reused"]
+      - [Silent, "no sound"]
+    fallback: Not clear
+
+  - id: pace
+    label: Pace
+    group: Craft
+    hint: how often the picture cuts or changes scene
+    values:
+      - [One shot, "one continuous move with no cuts"]
+      - [Slow, "scenes last more than two seconds"]
+      - [Medium, "a change every one to two seconds"]
+      - [Fast, "changes under a second"]
+    fallback: Not clear
+
+  - id: look
+    label: Look
+    group: Craft
+    values:
+      - [Dark neon, "dark ground with a bright accent colour"]
+      - [Light minimal, "white or light ground, restrained palette"]
+      - [Bold colour, "saturated colour fields or gradients"]
+      - [Monochrome, "black and white or one colour"]
+      - [Glass and 3D, "rendered materials, depth, glass, chrome"]
+      - [Cinematic, "film footage and a filmic grade"]
+    fallback: Other look
+
+  - id: ending
+    label: Ending
+    group: Craft
+    values:
+      - [Loop, "ends where it began so the replay is seamless"]
+      - [CTA card, "a final card asks for an action"]
+      - [Reveal, "a final logo, result or payoff frame"]
+      - [Punchline, "a twist, a fact or a closing line"]
+      - [Abrupt, "it just stops"]
+    fallback: Not clear
+
+  - id: people
+    label: People
+    group: Craft
+    hint: who or what is on screen
+    values:
+      - [No people, "only graphics, objects or type"]
+      - [Hand or cursor, "a hand, finger or cursor drives the action"]
+      - [Person, "a real or rendered person"]
+      - [Actors, "people inside film or archive clips"]
+    fallback: Not clear
+
+  - id: language
+    label: Language
+    group: Craft
+    values:
+      - [English, "the words on screen or spoken are English"]
+      - [Russian, "the words on screen or spoken are Russian"]
+      - [No words, "no readable words at all"]
+    fallback: Other language

@@ -36,8 +36,8 @@
   };
 
   RP.openViewer = (id, opts = {}) => {
-    const fromContent = state.route.tab === "content";
-    state.viewer = { id, list: fromContent ? RP.visibleItems().map((i) => i.id) : [id], on: null, compare: null, tab: opts.tab || "notes", back: location.hash };
+    const fromContent = state.route.tab === "content", fromMap = state.route.tab === "map";
+    state.viewer = { id, list: fromContent ? RP.visibleItems().map((i) => i.id) : fromMap ? RP.mapVisibleIds?.() ?? [id] : [id], on: null, compare: null, tab: opts.tab || "notes", back: location.hash };
     RP.go({ view: id });
   };
   RP.closeViewer = () => {
@@ -271,6 +271,15 @@
       ${ask("Restore", `ralphy content restore ${d.id} ${s.key}`, "Copies the restore command for the agent; the current code is saved first", "restore")}`;
   }
 
+  /* the content-map tags; the map loads on first need and the tab repaints when it arrives */
+  const mapSection = (id) => {
+    if (!data.map && !data.errors.map && RP.loadMap) {
+      RP.loadMap().then(() => { if (vw()?.id === id && vw().tab === "info" && data.map) paintBody(); });
+      return "";
+    }
+    return RP.mapTags?.(id) || "";
+  };
+
   /* ---------- tabs ---------- */
   const TABS = () => { const d = detail(); return [["notes", "Notes"], ["versions", "Versions", (d.versions || []).length || ""], ["refs", "Refs", (d.refs || []).length || ""], ["posts", "Posts", (d.posts || []).length || ""], ["info", "Info"]]; };
   function paintTabs() {
@@ -353,6 +362,7 @@
           <div class="cell"><span class="muted">Versions</span><span class="cell-v t-num">${(d.versions || []).length}</span></div>
           ${d.caption ? `<div class="cell"><span class="muted">Caption</span><span class="cell-v">${esc(d.caption)}</span></div>` : ""}
         </div>
+        ${mapSection(d.id)}
         <div class="sect">Folder</div>${UI.pathline(d.path)}
         ${d.render ? `<div class="sect">Render</div>${UI.pathline(d.render)}` : ""}
         <div class="sect">Id</div>${UI.pathline(d.id, "Copy id")}`;

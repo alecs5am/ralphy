@@ -53,7 +53,8 @@ Folder layout, file formats and write rules: `references/layout.md`. Read it bef
 7. **Post.** Plan, get the user's explicit go, run (`ralphy-publish`).
 8. **Learn.** `ralphy stats show <id>`: retention, where viewers left, average view; read it against the
    account's other videos and the reference; turn it into one change for the next version
-   (`ralphy-trendwatch/references/signals-to-fixes.md`).
+   (`ralphy-trendwatch/references/signals-to-fixes.md`). Across many videos, the content map shows
+   which formats and hooks work for us and where the gaps are (`ralphy-map`).
 
 ## Which skill
 
@@ -65,6 +66,7 @@ Folder layout, file formats and write rules: `references/layout.md`. Read it bef
 | "post it", "schedule", "add my TikTok", "залей в аккаунт", "опубликуй", "подпись" | `ralphy-publish` |
 | "generate an image / clip / voice / music", "сгенерируй", "озвучь", "сколько стоит" | `ralphy-fal` |
 | "a ready effect or component", "из библиотеки" | `ralphy-library` |
+| "what works for us", "where are the gaps", "tag the videos", "карта контента", "что у нас работает" | `ralphy-map` |
 | cuts, beats, transcript, OCR, loudness, stems, cutouts, compare | `ralphy-media` |
 | install, keys, doctor, "не работает" | `ralphy-setup` |
 
@@ -86,6 +88,7 @@ Every verb takes `--json` and then prints one JSON object; errors are
 | mp4 | `ralphy render <id>` (renders the working tree, overwrites `render.mp4`) |
 | Posting | `ralphy post plan / approve / run / list / cancel / timer` (see `ralphy-publish`) |
 | Stats | `ralphy stats fetch <account> [--all]`: numbers into `stats.csv`, retention and watch time into `analytics.jsonl`; `ralphy stats show <id or account>` |
+| Content map | `ralphy map status`, `map prepare`, `map tag <file>`, `map show [--rows a --cols b]`, `map schema` (see `ralphy-map`) |
 | Trend base | `ralphy trends --list`, `ralphy trends <niche> --limit 20` |
 | Component library | `ralphy lib search "<query>" [--kind <kind>]`, `ralphy lib get <id>` (see `ralphy-library`) |
 | Bundled tools | `ralphy tool --list`, `ralphy tool <name> [args]` (see `ralphy-media`) |

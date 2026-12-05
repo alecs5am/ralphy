@@ -4,7 +4,7 @@ Routes (GET and HEAD unless noted):
 
 - `/` the page, `/static/<path>` its assets.
 - `/api/health`, `/api/accounts`, `/api/accounts/<slug>`, `/api/content`, `/api/content/<account>/<folder>`,
-  `/api/trends`, `/api/trends/<niche>`: JSON, `{"ok": true, ...}` or `{"ok": false, "error": {...}}`.
+  `/api/map`, `/api/trends`, `/api/trends/<niche>`: JSON, `{"ok": true, ...}` or `{"ok": false, "error": {...}}`.
 - `/api/events`: Server-Sent Events, one `change` event per Account or Content that changed on disk.
 - `/files/<path>`: any file under `RALPHY_HOME`, with byte ranges.
 - `/poster/<path>`: a JPEG frame of a video under `RALPHY_HOME`.
@@ -143,6 +143,7 @@ class Handler(BaseHTTPRequestHandler):
         (re.compile(r"^/api/accounts/(?P<slug>[^/]+)$"), "account"),
         (re.compile(r"^/api/content$"), "content_list"),
         (re.compile(r"^/api/content/(?P<account>[^/]+)/(?P<folder>[^/]+)$"), "content"),
+        (re.compile(r"^/api/map$"), "map"),
         (re.compile(r"^/api/trends$"), "trends"),
         (re.compile(r"^/api/trends/(?P<niche>[^/]+)$"), "trend_niche"),
         (re.compile(r"^/api/events$"), "events"),
@@ -344,6 +345,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def route_content_list(self) -> None:
         self._json({"ok": True, **data.content_list(self.server.home, self.server.probes)})
+
+    def route_map(self) -> None:
+        self._json({"ok": True, **data.map_view(self.server.home, self.server.probes)})
 
     def route_content(self, account: str, folder: str) -> None:
         self._json({"ok": True, **data.content(self.server.home, self.server.probes, account, folder)})

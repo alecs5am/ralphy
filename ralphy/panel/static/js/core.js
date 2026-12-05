@@ -75,6 +75,7 @@
     user: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5a5 5 0 0 1 10 0"/>',
     compare: '<rect x="1.75" y="2.5" width="5.5" height="11" rx="1.5"/><rect x="8.75" y="2.5" width="5.5" height="11" rx="1.5"/>',
     restore: '<path d="M3 8a5 5 0 1 0 1.5-3.5"/><path d="M3 2.5v3h3"/>',
+    map: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M8.5 2.5v11M2.5 9.5h6M8.5 6.5h5"/>',
     library: '<rect x="2" y="3.5" width="8.5" height="10" rx="1.8"/><path d="M5.5 3.5V3a1 1 0 0 1 1-1H13a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-.5"/><path d="M5.3 6.7v3.6l3-1.8z" fill="currentColor" stroke="none"/>',
   };
   /* platform marks: Simple Icons (CC0, simple-icons@11.14.0), one colour, drawn in the text colour */
@@ -102,7 +103,7 @@
     overlay: null,
     busy: {},
   });
-  const data = (RP.data = { content: null, accounts: null, inbox: null, home: BOOT.home || "", details: {}, trends: null, niches: {}, errors: {} });
+  const data = (RP.data = { content: null, accounts: null, inbox: null, home: BOOT.home || "", details: {}, trends: null, niches: {}, map: null, errors: {} });
 
   /* ---------- JSON API ---------- */
   RP.get = async (url) => {
@@ -132,7 +133,7 @@
   RP.ATTENTION = ["unknown", "failed", "needs_login"];
   RP.UPCOMING = ["planned", "approved", "uploading"];
 
-  /* ---------- routing: #/content, #/view/<account>/<folder>, #/accounts[/<slug>], #/schedule, #/trends[/<niche>] ---------- */
+  /* ---------- routing: #/content, #/view/<account>/<folder>, #/accounts[/<slug>], #/schedule, #/trends[/<niche>], #/map ---------- */
   RP.parse = (hash) => {
     const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
     const [head, a, b] = parts;
@@ -140,6 +141,7 @@
     if (head === "accounts") return { tab: "accounts", account: a || null };
     if (head === "schedule") return { tab: "schedule" };
     if (head === "trends") return { tab: "trends", niche: a || null };
+    if (head === "map") return { tab: "map" };
     return { tab: "content" };
   };
   RP.href = (route) => {
@@ -147,6 +149,7 @@
     if (route.tab === "accounts") return route.account ? `#/accounts/${encodeURIComponent(route.account)}` : "#/accounts";
     if (route.tab === "schedule") return "#/schedule";
     if (route.tab === "trends") return route.niche ? `#/trends/${encodeURIComponent(route.niche)}` : "#/trends";
+    if (route.tab === "map") return "#/map";
     return "#/content";
   };
   RP.go = (route, replace = false) => {
@@ -253,7 +256,7 @@
       if (ev.type === "account") { accounts = true; if (ev.what?.some((w) => w !== "stats")) content = true; }
       if (ev.type === "content") { content = true; ids.add(ev.id); if ((ev.what || []).includes("work")) work.add(ev.id); }
     }
-    await Promise.all([content && RP.loadContent(), accounts && RP.loadAccounts()]);
+    await Promise.all([content && RP.loadContent(), accounts && RP.loadAccounts(), data.map && (content || accounts) && RP.loadMap()]);
     const open = state.viewer?.id;
     if (open && (ids.has(open) || accounts)) await RP.loadDetail(open);
     for (const id of ids) if (id !== open) delete data.details[id];

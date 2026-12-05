@@ -29,6 +29,7 @@ REFS_DIR = "refs"
 POSTS_FILE = "posts.csv"
 STATS_FILE = "stats.csv"
 ANALYTICS_FILE = "analytics.jsonl"
+TAGS_FILE = "tags.json"
 POSTS_COLUMNS = ("id", "content", "platform", "handle", "status", "scheduled_at", "posted_at", "url", "render",
                  "caption", "error")
 STATS_COLUMNS = ("fetched_at", "platform", "handle", "url", "content", "views", "likes", "comments", "shares",

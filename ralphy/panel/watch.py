@@ -1,7 +1,7 @@
 """Notice changes under `RALPHY_HOME` by polling mtimes, and fan them out to Server-Sent Event listeners.
 
 No file-system events library: every `interval` seconds the watcher stats a short list of files per
-Account (`account.md`, `posts.csv`, `stats.csv`, the `videos/` folder) and per Content (`notes.md`,
+Account (`account.md`, `posts.csv`, `stats.csv`, `tags.json`, the `videos/` folder) and per Content (`notes.md`,
 `render.mp4`, `versions/`, and the newest mtime in the working tree). A difference becomes one event per
 Account or Content, naming what changed, e.g. `{"type": "content", "id": "ui-effects/006-type-clock",
 "what": ["render"]}`. `work` means the working tree changed: the live preview reloads and the render may be
@@ -18,7 +18,7 @@ from pathlib import Path
 from .. import model
 
 _ACCOUNT_FILES = (("account", model.ACCOUNT_FILE), ("posts", model.POSTS_FILE), ("stats", model.STATS_FILE),
-                  ("structure", model.VIDEOS_DIR))
+                  ("tags", model.TAGS_FILE), ("structure", model.VIDEOS_DIR))
 _CONTENT_FILES = (("notes", model.NOTES_FILE), ("render", model.RENDER_FILE), ("versions", model.VERSIONS_DIR))
 
 

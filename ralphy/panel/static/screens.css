@@ -405,3 +405,64 @@ html, body { margin: 0; height: 100%; }
 .ptraffic { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -2px 0 8px; }
 .ptraffic b { color: var(--ink); font-weight: 600; }
 .pwhy { margin: -2px 0 8px; }
+
+/* ---------- map: the treemap of our videos and the matrix of gaps ---------- */
+.mp-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: -4px 2px 12px; font-size: 13px; color: var(--ink-2); }
+.mp-sum b { font-weight: 600; color: var(--ink); margin-right: 2px; }
+.mp-fresh { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-3); }
+.mp-untag { display: inline-flex; align-items: center; gap: 5px; height: 24px; margin-left: auto; padding: 0 10px; border-radius: 12px; background: var(--warn-soft); color: var(--warn); font: 600 12px/1 var(--font); transition: background .15s; }
+.mp-untag:hover { background: color-mix(in srgb, var(--warn-fill) 26%, transparent); }
+.mp-stage { position: relative; margin: 0 -3px; }
+.mp-g { position: absolute; border-radius: 14px; background: var(--bg-2); animation: rp-fade .35s var(--ease); }
+.mp-g.is-quiet { background: color-mix(in srgb, var(--bg-2) 55%, transparent); }
+.mp-gh { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 14px 14px 0 0; font: 600 12px/1 var(--font); letter-spacing: -.005em; transition: color .15s; }
+.mp-gh .n { color: var(--ink-3); font-weight: 500; }
+.mp-gp { margin-left: auto; color: var(--ink-2); font-weight: 600; }
+.mp-gh:hover { color: var(--accent-ink); }
+.mp-g.is-quiet .mp-gh { color: var(--ink-2); }
+.mp-t { position: absolute; overflow: hidden; border-radius: 8px; background: var(--bg-3); transition: transform .25s var(--spring), box-shadow .2s var(--ease); }
+.mp-t img { width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; }
+.mp-t::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--c, transparent), inset 0 0 0 3px color-mix(in srgb, var(--c, transparent) 35%, transparent); pointer-events: none; }
+.mp-t.is-quiet img { opacity: .42; filter: saturate(.5); }
+.mp-t.is-quiet::after { box-shadow: inset 0 0 0 .5px var(--line-2); }
+.mp-ph { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-3); }
+@media (hover: hover) { .mp-t:hover { z-index: 2; transform: scale(1.04); box-shadow: var(--shadow-2); } .mp-t.is-quiet:hover img { opacity: .85; filter: none; } }
+.mp-t:focus-visible { outline-offset: 1px; }
+.mp-cap { position: absolute; left: 4px; bottom: 4px; display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 6px 0 4px; border-radius: 9px; background: rgba(0, 0, 0, .55); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: #fff; font: 600 11px/1 var(--font); }
+.mp-cap .ic { width: 9px; height: 9px; }
+.mp-x { margin-left: 3px; color: var(--c, #fff); filter: brightness(1.25); }
+.mp-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 14px 2px 0; font-size: 12px; color: var(--ink-2); }
+.mp-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.mp-legend b { font-weight: 600; color: var(--ink); }
+.mp-legend i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+.mp-legend i.is-none { background: none; box-shadow: inset 0 0 0 1px var(--ink-3); }
+.mp-legend .mp-lt { font-weight: 600; color: var(--ink); }
+.mp-legend .mp-size { margin-left: auto; color: var(--ink-3); }
+.mp-skel { display: grid; grid-template-columns: 2fr 1fr; grid-auto-rows: 120px; gap: 6px; }
+.mp-skel > div { border-radius: 14px; background: var(--bg-2); }
+.mp-skel > div:first-child { grid-row: span 2; }
+.mx-axes { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; }
+.mx-axes .popbtn { flex: 0 1 auto; min-width: 0; }
+.mx-ax { font-size: 12px; color: var(--ink-3); }
+.mx-axes .mx-ax:nth-of-type(2) { margin-left: auto; }
+.mx-wrap { overflow: auto; margin: 0 -16px; padding: 0 16px 6px; overscroll-behavior-x: contain; }
+.mx { border-collapse: separate; border-spacing: 4px; margin: 0 -4px; }
+.mx th { padding: 0; font: 500 12px/1.2 var(--font); color: var(--ink-2); }
+.mx thead th { vertical-align: bottom; height: 112px; padding-bottom: 4px; }
+.mx thead th span { display: inline-block; max-height: 108px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; writing-mode: vertical-rl; transform: rotate(180deg); }
+.mx tbody th { position: sticky; left: 0; z-index: 1; max-width: 112px; padding-right: 6px; background: var(--bg); text-align: right; }
+.mx tbody th span { display: block; }
+.mx td { padding: 0; }
+.mx-c { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: color-mix(in srgb, var(--accent) var(--k, 20%), var(--bg-2)); font: 700 15px/1 var(--font); letter-spacing: -.02em; color: var(--ink); transition: transform .2s var(--spring), box-shadow .15s; }
+.mx-c.is-gap { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-3); }
+.mx-c.is-gap .ic { opacity: .55; transition: opacity .15s; }
+.mx-c:hover { transform: scale(1.06); box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); }
+.mx-c.is-gap:hover .ic { opacity: 1; color: var(--accent-ink); }
+.mx-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1.5px var(--bg-2); }
+.mx-key { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 20%, var(--bg-2)), var(--accent)) !important; width: 22px !important; border-radius: 5px !important; }
+.mx-hint { margin: 0 2px 8px; font-size: 13px; color: var(--ink-2); }
+.mx-hint b { color: var(--ink); font-weight: 600; margin-right: 4px; }
+.mx-hint:last-of-type { margin-bottom: 14px; }
+.mx-sumline { margin: 0 2px 10px; font-size: 14px; color: var(--ink-2); }
+@container panel (max-width: 479px) { .mx { border-spacing: 3px; } .mx-c { width: 35px; height: 35px; border-radius: 9px; font-size: 14px; } .mx tbody th { max-width: 96px; } .mx-axes .mx-ax { display: none; } }
+@container panel (min-width: 720px) { .mx-wrap { margin: 0 -22px; padding: 0 22px 6px; } .mx-c { width: 46px; height: 46px; } }

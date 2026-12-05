@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 
-from .. import model
+from .. import contentmap, model
 from ..commands.account import account_detail, account_summary
 from ..commands.content import content_detail, content_summary
 from ..post.analytics import FIELDS as ANALYTICS_FIELDS
@@ -273,3 +273,21 @@ def content(home: Path, probes: Probes, account_slug: str, folder: str) -> dict:
     })
     detail.pop("media", None)
     return {"content": detail}
+
+
+# ---------------------------------------------------------------- map
+
+
+def map_view(home: Path, probes: Probes) -> dict:
+    """The content map (`ralphy.contentmap.build`) with what the page needs to draw each video."""
+    listed = {c["id"]: c for c in content_list(home, probes)["content"]}
+    durations = {cid: c.get("duration") for cid, c in listed.items()}
+    built = contentmap.build(home, durations)
+    for item in built["items"]:
+        source = listed.get(item["id"]) or {}
+        for key in ("poster", "media_url", "live_url", "color", "account_name", "state"):
+            item[key] = source.get(key)
+    faces = account_faces(home)
+    present = {item["account"] for item in built["items"]}
+    built["accounts"] = [faces[slug] for slug in faces if slug in present]
+    return {"home": str(home), **built}

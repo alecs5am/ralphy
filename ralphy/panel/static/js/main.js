@@ -4,7 +4,8 @@
   const RP = window.RP, { esc, icon } = RP, state = RP.state, data = RP.data, UI = RP.ui, V = RP.views, A = RP.actions;
   const $ = (s) => document.querySelector(s);
   const tip = UI.tip;
-  const section = () => (state.route.tab === "schedule" ? "accounts" : state.route.tab === "trends" ? "content" : state.route.tab);
+  const PAGES = { trends: "Trends", map: "Map" };
+  const section = () => (state.route.tab === "schedule" ? "accounts" : PAGES[state.route.tab] ? "content" : state.route.tab);
 
   /* ---------- title bar ---------- */
   V.header = () => {
@@ -13,16 +14,16 @@
         ${state.query ? `<button class="ibtn ibtn-xs" data-act="search-clear" aria-label="Clear">${icon("x", "ic-s")}</button>` : ""}</div>
         <button class="btn btn-plain" data-act="search-close">Done</button>`;
     }
-    const lead = state.route.tab === "trends"
-      ? `<button class="ibtn hd-back" data-act="tab" data-tab="content" aria-label="Back to Content" ${tip("Content")}>${icon("left")}</button><h1 class="bar-title">Trends</h1>`
+    const lead = PAGES[state.route.tab]
+      ? `<button class="ibtn hd-back" data-act="tab" data-tab="content" aria-label="Back to Content" ${tip("Content")}>${icon("left")}</button><h1 class="bar-title">${PAGES[state.route.tab]}</h1>`
       : `<nav class="tabs" role="tablist" aria-label="Sections">${[["content", "Content"], ["accounts", "Accounts"]].map(([id, label]) => `<button role="tab" aria-selected="${section() === id}" data-act="tab" data-tab="${id}">${label}</button>`).join("")}</nav>`;
     return `${lead}<div class="hd-actions">
-        ${state.route.tab === "content" ? `<button class="ibtn" data-act="tab" data-tab="trends" aria-label="Trends" ${tip("Trends")}>${icon("trend")}</button>` : ""}
+        ${state.route.tab === "content" ? `<button class="ibtn" data-act="tab" data-tab="map" aria-label="Map" ${tip("Map: what our videos are made of and how they did")}>${icon("map")}</button><button class="ibtn" data-act="tab" data-tab="trends" aria-label="Trends" ${tip("Trends")}>${icon("trend")}</button>` : ""}
         <button class="ibtn" data-act="search-open" aria-label="Search" ${state.query ? 'aria-pressed="true"' : ""} ${tip("Search  /")}>${icon("search")}</button>
         <button class="ibtn" data-act="more-menu" aria-label="More" aria-haspopup="menu">${icon("more")}</button>
       </div>`;
   };
-  V.main = () => ({ content: V.content, accounts: V.accounts, schedule: V.schedule, trends: V.trends }[state.route.tab] ?? V.content)();
+  V.main = () => ({ content: V.content, accounts: V.accounts, schedule: V.schedule, trends: V.trends, map: V.map }[state.route.tab] ?? V.content)();
 
   /* ---------- render ---------- */
   let lastTab = null;
@@ -35,6 +36,7 @@
     stuck();
     RP.renderOverlay();
     RP.mountLive?.();
+    if (state.route.tab === "map") RP.paintMap?.();
   };
   RP.repaint = () => { RP.render({ keepScroll: true }); };
   const stuck = () => $("#ctl")?.classList.toggle("is-stuck", $("#main").scrollTop > 2);
@@ -42,7 +44,7 @@
   /* ---------- sheets ---------- */
   RP.renderOverlay = () => {
     const root = $("#overlay"), o = state.overlay;
-    const html = !o ? "" : o.type === "account" ? V.accountSheet(o.slug) : o.type === "trend" ? V.trendSheet(o.index) : "";
+    const html = !o ? "" : o.type === "account" ? V.accountSheet(o.slug) : o.type === "trend" ? V.trendSheet(o.index) : o.type === "mapcell" ? V.mapCellSheet(o) : "";
     const had = root.querySelector(".sheet"), scroll = had?.querySelector(".sheet-b")?.scrollTop ?? 0;
     root.innerHTML = html;
     const sheet = root.querySelector(".sheet");
@@ -65,9 +67,11 @@
     if (route.tab === "accounts" && route.account) state.overlay = { type: "account", slug: route.account };
     else if (state.overlay?.type === "account") state.overlay = null;
     if (route.tab !== "trends" && state.overlay?.type === "trend") state.overlay = null;
+    if (route.tab !== "map" && state.overlay?.type === "mapcell") state.overlay = null;
     RP.closeMenu();
     RP.render();
     if (route.tab === "trends") RP.ensureTrends();
+    if (route.tab === "map") RP.ensureMap();
   };
   window.addEventListener("hashchange", RP.onRoute);
 
@@ -81,11 +85,11 @@
   A["search-clear"] = () => { state.query = ""; state.searchOpen = false; RP.render(); };
   RP.inputs["query"] = (el) => { state.query = el.value; $("#main").innerHTML = V.main(); RP.mountLive?.(); };
   A["more-menu"] = (el) => {
-    RP.openMenu(el, `${section() === "content" && state.route.tab !== "trends" ? `<button class="mi" data-act="tab" data-tab="trends">${icon("trend", "ic-s")}<span class="mi-l">Trends</span></button>` : ""}
+    RP.openMenu(el, `${state.route.tab === "content" ? `<button class="mi" data-act="tab" data-tab="map">${icon("map", "ic-s")}<span class="mi-l">Map</span></button><button class="mi" data-act="tab" data-tab="trends">${icon("trend", "ic-s")}<span class="mi-l">Trends</span></button>` : ""}
       <button class="mi" data-act="copy" data-text="${esc(data.home)}" data-toast="Folder path copied">${icon("folder", "ic-s")}<span class="mi-l">Copy folder path</span></button>
       <button class="mi" data-act="reload">${icon("refresh", "ic-s")}<span class="mi-l">Reload</span></button>`, { align: "right" });
   };
-  A["reload"] = async () => { RP.closeMenu(); data.details = {}; data.niches = {}; data.trends = null; delete data.errors.trends; await Promise.all([RP.loadContent(), RP.loadAccounts()]); RP.render({ keepScroll: true }); if (state.route.tab === "trends") RP.ensureTrends(); RP.toast("Up to date"); };
+  A["reload"] = async () => { RP.closeMenu(); data.details = {}; data.niches = {}; data.trends = null; data.map = null; delete data.errors.trends; delete data.errors.map; await Promise.all([RP.loadContent(), RP.loadAccounts(), state.route.tab === "map" && RP.loadMap()]); RP.render({ keepScroll: true }); if (state.route.tab === "trends") RP.ensureTrends(); RP.toast("Up to date"); };
   /* the custom select: the menu calls the handler with the picked value */
   A["select-open"] = (el) => {
     const options = JSON.parse(el.dataset.options), value = el.dataset.value;

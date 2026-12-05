@@ -11,6 +11,7 @@ Plain files are the state. Names are lowercase kebab-case.
     posts.csv                     one row per post
     stats.csv                     stat snapshots fetched from platforms
     analytics.jsonl               retention and watch time per video, one JSON object per fetch
+    tags.json                     content-map tags of this account's videos (`ralphy map tag`)
     videos/<nnn>-<slug>/          one Content item
       index.html ...              the working tree: the HyperFrames composition and its files; new
                                   content references media as media/<file>, migrated content keeps its
@@ -84,6 +85,14 @@ the Shorts feed viewers who did not swipe away, YouTube), `watch_time_s`, `new_f
 `traffic` and `search_terms` (`{name: share}`). A missing key means unknown. Read it with
 `ralphy stats show <content-id | account>`.
 
+## tags.json
+
+`{"schema": 1, "videos": {"<nnn>-<slug>": {"tagged_at", "render_at", "schema", "summary",
+"tags": {"<field>": ["<value>", "<quote>", "<channel>"]}}}}`. One record per video of this
+account, written only by `ralphy map tag` (atomic, under a lock). The fields and values are
+`ralphy map schema`. A record is stale when `render.mp4` is newer than `render_at` or the schema
+version changed. Do not edit it by hand.
+
 ## Content ids
 
 `<account>/<nnn>-<slug>`. A bare `<nnn>-<slug>` or `<slug>` works when it is unique.
@@ -101,6 +110,7 @@ the Shorts feed viewers who did not swipe away, YouTube), `watch_time_s`, `new_f
   - `post/<post-id>.mp4`: the upload copy of `render.mp4` made when `ralphy post run` starts.
   - `panel/`: panel server state and log (`server.log`).
   - `compare/`: scratch clones for render-vs-render comparisons.
+  - `map/`: contact sheets (`sheets/`) and tagging chunks (`in/`, `out/`) of `ralphy map prepare`.
   - trend and library caches.
 
 ## Write rules

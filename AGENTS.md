@@ -21,8 +21,8 @@ stats, iterate.
 ## Folders
 
 User data is plain files in `~/ralphy` (`RALPHY_HOME`): `<account>/account.md`, `posts.csv`,
-`stats.csv`, `videos/<nnn>-<slug>/` (`index.html`, `notes.md`, `render.mp4`, `versions/`, `media/`),
-`refs/<slug>/`, and `inbox/`. Keys and browser profiles: `~/.config/ralphy`. Caches:
+`stats.csv`, `tags.json`, `videos/<nnn>-<slug>/` (`index.html`, `notes.md`, `render.mp4`,
+`versions/`, `media/`), `refs/<slug>/`, and `inbox/`. Keys and browser profiles: `~/.config/ralphy`. Caches:
 `~/.cache/ralphy`. Full layout: `skills/ralphy/references/layout.md`. Legacy data roots (`~/.ralphy`,
 a checkout's `.ralphy/`) are never read or written by the new code.
 
@@ -40,6 +40,7 @@ skill except the entry skill `ralphy` is named `ralphy-<job>`.
 | [`ralphy-publish`](skills/ralphy-publish/SKILL.md) | Accounts, platforms, sign-in, captions, plan, approval, run |
 | [`ralphy-fal`](skills/ralphy-fal/SKILL.md) | Generation through the fal MCP server and direct provider APIs; cost first |
 | [`ralphy-library`](skills/ralphy-library/SKILL.md) | Components, video blocks and prompts from the hosted library |
+| [`ralphy-map`](skills/ralphy-map/SKILL.md) | Tag our videos, join tags with stats, read the map and the gaps, pick the next videos |
 | [`ralphy-media`](skills/ralphy-media/SKILL.md) | The bundled tools in `tools/` |
 | [`ralphy-setup`](skills/ralphy-setup/SKILL.md) | Install, keys, fal connection, doctor, troubleshooting |
 
@@ -60,7 +61,7 @@ script-writing, quality-scoring or HyperFrames house-style skills.
   libraries stay in the tools, never in the core.
 - `bin/ralphy` installs uv on first run and execs `uv run --frozen --no-dev python -m ralphy`. Bun or
   Node is only for HyperFrames (`ralphy render`).
-- Version: `0.8.1` in `pyproject.toml`, `ralphy/__init__.py` and both plugin manifests; a test keeps
+- Version: `0.9.0` in `pyproject.toml`, `ralphy/__init__.py` and both plugin manifests; a test keeps
   them equal.
 - Repository files in English.
 
