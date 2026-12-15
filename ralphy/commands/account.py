@@ -18,6 +18,7 @@ def account_summary(account: model.Account) -> dict:
     return {
         "slug": account.slug,
         "name": account.name,
+        **({"archived": True} if meta.get("panel_archived") else {}),
         "path": str(account.path),
         "niche": meta.get("niche"),
         "schedule": meta.get("schedule"),
@@ -33,7 +34,8 @@ def account_detail(account: model.Account) -> dict:
     stats = model.read_stats(account)
     rendered = sum(1 for item in content if item.render_file.is_file())
     refs_dir = account.path / model.REFS_DIR
-    refs = sorted(p.name for p in refs_dir.iterdir() if p.is_dir()) if refs_dir.is_dir() else []
+    refs = sorted(p.name for p in refs_dir.iterdir() if p.is_dir() and not p.name.startswith(".")) \
+        if refs_dir.is_dir() else []  # a dot folder is a ref the panel is deleting, not a ref
     return {
         "slug": account.slug,
         "name": account.name,

@@ -46,6 +46,11 @@ def test_sessions_from_cookies_urls_and_markers():
     assert youtube.session(yt.context, yt) == recipes.Session("ok", "UCabc_123")
     yt.url = "https://studio.youtube.com/"
     assert recipes.safe_session(youtube, yt.context, yt).state == "unknown"  # signed in, no channel id
+    landing = iter(["https://studio.youtube.com/", "https://studio.youtube.com/channel/UCabc_123"])
+    yt.wait_for_timeout = lambda _ms: setattr(yt, "url", next(landing))  # Studio redirects a moment later
+    assert recipes.settled_session(youtube, yt.context, yt) == recipes.Session("ok", "UCabc_123")
+    yt.url, yt.wait_for_timeout = "https://studio.youtube.com/", lambda _ms: None
+    assert recipes.settled_session(youtube, yt.context, yt, wait_s=3).state == "unknown"
 
     xp = FakePage(FakeContext({"auth_token": "t", "twid": "u%3D42"}), "https://x.com/home")
     assert x.session(xp.context, xp) == recipes.Session("ok", "42")

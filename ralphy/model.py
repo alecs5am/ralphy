@@ -36,12 +36,15 @@ STATS_COLUMNS = ("fetched_at", "platform", "handle", "url", "content", "views", 
 STATS_NUMBERS = ("views", "likes", "comments", "shares", "saves")
 POST_STATUSES = ("planned", "approved", "uploading", "published", "unknown", "failed", "needs_login", "cancelled")
 RENDER_FILE = "render.mp4"
+LIKED_FILE = ".liked"
+DISLIKED_FILE = ".disliked"
+REVIEW_FILES = {"liked": LIKED_FILE, "disliked": DISLIKED_FILE}
 MEDIA_DIR = "media"
 VERSIONS_DIR = "versions"
 # A version is code only: no media/, no other versions, no notes.md (Content metadata, not composition code),
 # no render.mp4, and no mp4 file at any depth (renders, stray clones, temp renders). Version previews fall back
 # to the working tree for a missing mp4 and to media/ for media.
-SNAPSHOT_EXCLUDE = (MEDIA_DIR, VERSIONS_DIR, NOTES_FILE, RENDER_FILE)
+SNAPSHOT_EXCLUDE = (MEDIA_DIR, VERSIONS_DIR, NOTES_FILE, RENDER_FILE, *REVIEW_FILES.values())
 SNAPSHOT_SUFFIXES = (".mp4",)
 RESERVED_ACCOUNT_SLUGS = (INBOX, VIDEOS_DIR, REFS_DIR)
 
@@ -260,6 +263,17 @@ class Content:
         if not self.notes_path.exists():
             return {}, ""
         return files.read_frontmatter(self.notes_path)
+
+    def review(self) -> dict:
+        result = {}
+        for mark, name in REVIEW_FILES.items():
+            try:
+                marked_ms = (self.path / name).stat().st_mtime_ns // 1_000_000
+            except FileNotFoundError:
+                marked_ms = None
+            result[mark] = marked_ms is not None
+            result[f"{mark}_ms"] = marked_ms
+        return result
 
     def versions(self) -> list[str]:
         if not self.versions_dir.is_dir():
@@ -518,7 +532,7 @@ def code_files(content: Content) -> dict[str, Path]:
 
 
 def version_files(content: Content, version: str) -> dict[str, Path]:
-    return files.tree_files(content.versions_dir / version, (".note",))
+    return files.tree_files(content.versions_dir / version, (".note", *REVIEW_FILES.values()))
 
 
 def _same_file(path: Path, other: Path) -> bool:
@@ -643,30 +657,33 @@ def cover_file(folder: Path) -> Path | None:
     return None
 
 
-def working_tree_stamp(content: Content) -> int:
-    """The newest mtime (ns) among the working tree's files and subfolders; 0 for an empty tree."""
-    newest = 0
+def content_tree_stamps(content: Content) -> tuple[int, int]:
+    """Newest render input and newest editing activity, in ns. Review markers do not count as edits."""
+    work = activity = 0
     stack = [(content.path, True)]
     while stack:
-        folder, top = stack.pop()
+        folder, render_input = stack.pop()
         try:
             entries = list(os.scandir(folder))
         except OSError:
             continue
         for entry in entries:
-            if entry.name.startswith(".") or (top and entry.name in (MEDIA_DIR, VERSIONS_DIR, NOTES_FILE,
-                                                                     RENDER_FILE)):
-                continue
-            if _is_doc(entry):
+            if entry.name.startswith("."):
                 continue
             try:
                 stat = entry.stat(follow_symlinks=False)
             except OSError:
                 continue
-            newest = max(newest, stat.st_mtime_ns)
-            if entry.is_dir(follow_symlinks=False):
-                stack.append((Path(entry.path), False))
-    return newest
+            top = folder == content.path
+            is_work = render_input and not (top and entry.name in SNAPSHOT_EXCLUDE) and not _is_doc(entry)
+            if is_work:
+                work = max(work, stat.st_mtime_ns)
+            if not entry.name.endswith(".lock"):
+                activity = max(activity, stat.st_mtime_ns)
+            # Saving a version updates versions/ itself. Its historical files are not current work.
+            if entry.is_dir(follow_symlinks=False) and not (top and entry.name == VERSIONS_DIR):
+                stack.append((Path(entry.path), is_work))
+    return work, activity
 
 
 def render_state(content: Content) -> dict:

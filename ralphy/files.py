@@ -13,7 +13,6 @@ import contextlib
 import csv
 import datetime as dt
 import errno
-import fcntl
 import io
 import json
 import os
@@ -27,6 +26,7 @@ from pathlib import Path
 
 import yaml
 
+from . import _flock
 from .errors import RalphyError
 
 _FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.S | re.M)
@@ -260,22 +260,25 @@ def locked(path: Path) -> Iterator[None]:
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o644)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        _flock.lock(fd)
         yield
     finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        _flock.unlock(fd)
         os.close(fd)
 
 
 @contextlib.contextmanager
 def locked_dir(path: Path) -> Iterator[None]:
     """Exclusive `flock` on a directory itself, so allocating `nnn` or `vN` leaves no lock file behind."""
-    fd = os.open(path, os.O_RDONLY)
+    if _flock.WINDOWS:  # Windows cannot lock a directory handle: lock a file in the cache instead
+        fd = os.open(_flock.dir_lock_path(path), os.O_RDWR | os.O_CREAT, 0o644)
+    else:
+        fd = os.open(path, os.O_RDONLY)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        _flock.lock(fd)
         yield
     finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        _flock.unlock(fd)
         os.close(fd)
 
 

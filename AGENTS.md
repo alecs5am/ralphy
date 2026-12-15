@@ -37,6 +37,7 @@ skill except the entry skill `ralphy` is named `ralphy-<job>`.
 | [`ralphy-trendwatch`](skills/ralphy-trendwatch/SKILL.md) | Hosted trend base, custom niches, picking outliers, signals to fixes |
 | [`ralphy-reverse`](skills/ralphy-reverse/SKILL.md) | Copy a reference as exactly as possible; the result is v1 |
 | [`ralphy-remake`](skills/ralphy-remake/SKILL.md) | Rework the copy for the account; keep the timing skeleton |
+| [`ralphy-script`](skills/ralphy-script/SKILL.md) | The words: voiceover and on-screen text rewritten from the reference's beat map, unslopped, linted |
 | [`ralphy-publish`](skills/ralphy-publish/SKILL.md) | Accounts, platforms, sign-in, captions, plan, approval, run |
 | [`ralphy-fal`](skills/ralphy-fal/SKILL.md) | Generation through the fal MCP server and direct provider APIs; cost first |
 | [`ralphy-library`](skills/ralphy-library/SKILL.md) | Components, video blocks and prompts from the hosted library |
@@ -45,7 +46,8 @@ skill except the entry skill `ralphy` is named `ralphy-<job>`.
 
 Composition engine rules come from the upstream HyperFrames skills (`bunx hyperframes@0.6.31 skills`).
 Skill frontmatter carries only `name` and `description`; at most 10 skills; no content-niche,
-script-writing, quality-scoring or HyperFrames house-style skills.
+quality-scoring or HyperFrames house-style skills. Words are `ralphy-script`'s job, and it rewrites a
+reference's beat map rather than writing from a blank page.
 
 ## Development
 

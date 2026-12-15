@@ -62,6 +62,7 @@ Folder layout, file formats and write rules: `references/layout.md`. Read it bef
 | "what's trending", "find a reference", "что в трендах", "найди референс", "почему не залетело" | `ralphy-trendwatch` |
 | "copy this video", "make it like the reference", "скопируй ролик", "сделай как в референсе", "разбери по таймкодам" | `ralphy-reverse` |
 | "remake it for my account", "swap the product", "переделай", "адаптируй под аккаунт" | `ralphy-remake` |
+| "write the voiceover", "fix the script", "sounds like AI", "перепиши текст", "убери слоп" | `ralphy-script` |
 | "post it", "schedule", "add my TikTok", "залей в аккаунт", "опубликуй", "подпись" | `ralphy-publish` |
 | "generate an image / clip / voice / music", "сгенерируй", "озвучь", "сколько стоит" | `ralphy-fal` |
 | "a ready effect or component", "из библиотеки" | `ralphy-library` |
@@ -102,8 +103,9 @@ your own tools and the files.
    regeneration gets a new file name. Edit the working tree; `ralphy content save` snapshots it.
    Never edit `versions/`.
 3. **Start from a working reference (reverse), then remake.** No invented scripts, no scenario
-   writing from scratch. A lightly changed copy of a proven video is the most reliable way to avoid
-   slop; videos made without one were rejected as "very sloppy, we need references".
+   writing from scratch: new words are the reference's beat map rewritten (`ralphy-script`). A
+   lightly changed copy of a proven video is the most reliable way to avoid slop; videos made
+   without one were rejected as "very sloppy, we need references".
 4. **Use your own tools freely.** Ralphy verbs exist only for state, posting, rendering, trends,
    the library and the panel.
 

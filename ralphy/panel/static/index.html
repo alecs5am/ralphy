@@ -8,15 +8,21 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='1.5' width='10' height='13' rx='2.5' fill='%231d1d1f'/%3E%3Cpath d='M6.6 5.4v5.2L10.6 8z' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/panel.css">
 <link rel="stylesheet" href="/static/screens.css">
+<link rel="stylesheet" href="/static/refs.css">
+<link rel="stylesheet" href="/static/series.css">
+<link rel="stylesheet" href="/static/asset-viewer.css">
 <!--ralphy-boot-->
 </head>
 <body>
 <div class="rp" id="rp" data-theme="auto">
   <div class="panel" id="panel">
-    <header class="hd" id="hd"></header>
-    <div class="banner" id="banner"></div>
-    <main class="main" id="main" tabindex="-1"></main>
+    <div class="workspace" id="workspace">
+      <header class="hd" id="hd"></header>
+      <div class="banner" id="banner"></div>
+      <main class="main" id="main" tabindex="-1"></main>
+    </div>
     <div id="viewer-root" style="display:contents"></div>
+    <div id="refview-root" style="display:contents"></div>
     <div id="overlay" style="display:contents"></div>
     <div id="menus" style="display:contents"></div>
     <div id="tips"></div>
@@ -31,6 +37,11 @@
 <script src="/static/js/accounts.js"></script>
 <script src="/static/js/schedule.js"></script>
 <script src="/static/js/trends.js"></script>
+<script src="/static/js/refs.js"></script>
+<script src="/static/js/zernio.js"></script>
+<script src="/static/js/presentation.js"></script>
+<script src="/static/js/series.js"></script>
+<script src="/static/js/asset-viewer.js"></script>
 <script src="/static/js/main.js"></script>
 </body>
 </html>

@@ -11,9 +11,11 @@
 - **Stress check every Russian take.** Write numbers as words in the right case, avoid words with
   ambiguous stress, transcribe the take and read it word by word; an audio model through OpenRouter
   can mark stresses. A wrong stress means a new take of the whole script, not a patch.
-- **Length.** About 2.5 words per second; 15 s holds about 37 words. Dramatic English on eleven v3 ran
-  15-25% longer than the word count suggests. Time the composition to the real audio. Too long: stretch
-  with ffmpeg `atempo` (HyperFrames ignores `data-playback-rate` in render) and transcribe again.
+- **Length.** English about 2.5-3.5 words per second, Russian about 2.0-2.4; budgets per beat come
+  from the reference's pace (`ralphy-script/references/craft.md`). Dramatic English on eleven v3 ran
+  15-25% longer than the word count suggests. Time the composition to the real audio. Too long: cut
+  words first; a small overrun can be sped up with ffmpeg `atempo` (HyperFrames ignores
+  `data-playback-rate` in render), then transcribe again.
 - **Word timings:** `ralphy tool transcribe <take> --language ru` (local, free) or ElevenLabs Scribe
   (paid, about $0.004 per minute, better on names). Both mishear proper names; keep a fixups list
   (wrong → right) and apply it before using the words as captions.

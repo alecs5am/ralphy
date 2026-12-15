@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -23,8 +25,91 @@ def test_health(panel):
     body = reply.json
     assert body["ok"] is True
     assert body["home"] == str(panel.home)
-    assert body["writes"] == ["post-approve", "post-cancel"]
+    assert body["writes"] == ["post-approve", "post-cancel", "content-cover", "content-review", "ref-review",
+                              "ref-delete", "zernio-sync", "zernio-audit", "zernio-schedule", "series",
+                              "asset-reveal", "asset-blender", "manage", "model-preview"]
     assert isinstance(body["pid"], int)
+
+
+@pytest.mark.parametrize("field", ["liked", "disliked"])
+def test_review_survives_saves_and_can_be_cleared(panel, field):
+    from ralphy import model
+
+    url = f"/api/content/{CONTENT}"
+    item = model.resolve_content(CONTENT, panel.home)
+    name = model.REVIEW_FILES[field]
+    timestamp = f"{field}_ms"
+    original = panel.get(url).json["content"]
+    assert original[field] is False
+    assert original[timestamp] is None
+    assert panel.post(url + "/review", {field: "false"}).status == 400
+    for marked in (True, True, False, False):
+        review = panel.post(url + "/review", {field: marked}).json
+        assert review[field] is marked
+        detail = panel.get(url).json["content"]
+        row = next(r for r in panel.get("/api/content").json["content"] if r["id"] == CONTENT)
+        assert row[field] is detail[field] is marked
+        assert row[timestamp] == detail[timestamp] == review[timestamp]
+        if marked:
+            assert review[timestamp] == (item.path / name).stat().st_mtime_ns // 1_000_000
+        else:
+            assert review[timestamp] is None
+        assert detail["state"] == original["state"]
+        assert name not in model.code_files(item)
+        if marked:
+            saved = model.save_version(item)
+            assert not (item.versions_dir / saved["version"] / name).exists()
+            assert name not in model.version_files(item, saved["version"])
+
+
+def test_review_replaces_the_opposite_mark_and_leaves_posts_alone(panel):
+    url = f"/api/content/{CONTENT}/review"
+    posts = panel.posts_path.read_bytes()
+    legacy = panel.content.path / ".disliked"
+    legacy.touch()
+    original = {"ok": True, "liked": False, "liked_ms": None, "disliked": True,
+                "disliked_ms": legacy.stat().st_mtime_ns // 1_000_000}
+    for invalid in ({}, {"liked": 1}, {"unknown": True}, {"disliked": False, "liked": True}):
+        assert panel.post(url, invalid).status == 400
+    assert panel.post(url, {"liked": False}).json == original
+    liked = panel.post(url, {"liked": True}).json
+    marker = panel.content.path / ".liked"
+    assert liked == {"ok": True, "liked": True, "liked_ms": marker.stat().st_mtime_ns // 1_000_000,
+                     "disliked": False, "disliked_ms": None}
+    assert not legacy.exists()
+    assert panel.post(url, {"liked": True}).json == liked
+    assert panel.post(url, {"disliked": False}).json == liked
+    assert panel.post(url, {"disliked": True}).json == {
+        **original, "disliked_ms": legacy.stat().st_mtime_ns // 1_000_000}
+    assert not marker.exists()
+    assert panel.posts_path.read_bytes() == posts
+
+
+def test_asset_edit_advances_activity_but_review_does_not(panel):
+    from ralphy import model
+    from ralphy.panel.watch import diff, snapshot
+
+    before = snapshot(panel.home)
+    work, activity = model.content_tree_stamps(panel.content)
+    marker = panel.content.path / model.DISLIKED_FILE
+    marker.touch()
+    assert model.content_tree_stamps(panel.content) == (work, activity)
+    marked = snapshot(panel.home)
+    assert diff(before, marked) == [{"type": "content", "id": CONTENT, "what": ["review"]}]
+    panel.post(f"/api/content/{CONTENT}/review", {"liked": True})
+    liked = snapshot(panel.home)
+    assert diff(marked, liked) == [{"type": "content", "id": CONTENT, "what": ["review"]}]
+    assert diff(before, liked) == [{"type": "content", "id": CONTENT, "what": ["review"]}]
+    assert model.content_tree_stamps(panel.content) == (work, activity)
+
+    asset = panel.content.media_dir / "clip.txt"
+    edited = activity + 10_000_000_000
+    os.utime(asset, ns=(edited, edited))
+    after = snapshot(panel.home)
+    assert diff(liked, after) == [{"type": "content", "id": CONTENT, "what": ["activity"]}]
+    items = data.content_list(panel.home, panel.server.probes, after)["content"]
+    row = next(item for item in items if item["id"] == CONTENT)
+    assert row["updated_ms"] == asset.stat().st_mtime_ns // 1_000_000
 
 
 def test_accounts(panel):
@@ -63,6 +148,11 @@ def test_posts_carry_their_numbers_and_an_account_owns_what_was_posted_to_it(pan
     assert brand["videos"] == 1  # the video posted to it, though its folder is empty
     item = next(c for c in panel.get("/api/content").json["content"] if c["id"] == CONTENT)
     assert item["post_accounts"] == ["brand-worlds", "ui-effects"] and item["views"] == 25
+    published_ms = 1794996000000  # 2026-11-18 10:00 UTC
+    assert item["posts_by_platform"]["tiktok"] == {
+        "planned": 2, "published": 2, "attention": 0, "views": 25, "last_posted_ms": published_ms}
+    assert item["last_posted_ms"] == item["posts_by_account"]["brand-worlds"]["last_posted_ms"] == published_ms
+    assert item["posts_by_account"]["ui-effects"]["last_posted_ms"] is None
     detail = panel.get(f"/api/content/{CONTENT}").json["content"]
     post = next(p for p in detail["posts"] if p["id"] == "p_dddddddd")
     assert [h["views"] for h in post["history"]] == [10, 25] and post["account"] == "brand-worlds"
@@ -119,6 +209,21 @@ def test_content_list(panel):
     assert work["live_url"] == "/preview/inbox/001-loose-idea/work/index.html"
 
 
+def test_upload_cover_updates_poster_without_staling_render(panel):
+    endpoint = f"/api/content/{CONTENT}/cover"
+    cover = b"\xff\xd8\xff\xe0\x00\x02\xff\xd9"
+    assert panel.request("POST", endpoint).status == 403
+    headers = {"Content-Type": "image/jpeg", "X-Ralphy-Token": panel.token}
+    assert panel.request("POST", endpoint, headers=headers, body=b"invalid").status == 400
+    assert panel.request("POST", endpoint, headers=headers, body=cover).status == 200
+    detail = panel.get(f"/api/content/{CONTENT}").json["content"]
+    summary = next(item for item in panel.get("/api/content").json["content"] if item["id"] == CONTENT)
+    assert detail["cover_url"] == detail["poster"] == summary["poster"]
+    assert detail["cover_path"] == str(panel.content.path / "cover.jpg")
+    assert summary["render_stale"] is False
+    assert panel.get(detail["cover_url"]).body == cover
+
+
 def test_a_stale_render_is_work_and_says_so(panel):
     later = panel.content.render_file.stat().st_mtime_ns + 5 * 10**9
     page = panel.content.path / "index.html"
@@ -163,7 +268,18 @@ def test_page_embeds_the_token(panel):
     assert reply.status == 200
     assert reply.headers["content-type"].startswith("text/html")
     assert panel.token in reply.text
-    assert "window.RALPHY" in reply.text
+    # core.js reads it back with this pattern when a restarted server refuses the old token
+    boot = json.loads(re.search(r"window\.RALPHY = (\{.*?\});</script>", reply.text).group(1))
+    assert boot["token"] == panel.token
+
+
+def test_a_browser_hanging_up_is_not_reported(panel, capsys):
+    for gone in (ConnectionAbortedError(10053, "aborted"), ConnectionResetError(), BrokenPipeError()):
+        try:
+            raise gone
+        except OSError:
+            panel.server.handle_error(None, ("127.0.0.1", 1))
+    assert capsys.readouterr().err == ""
 
 
 def test_vendored_player_is_served(panel):

@@ -4,7 +4,12 @@
   const RP = window.RP, { esc, icon } = RP, state = RP.state, data = RP.data, UI = RP.ui, V = RP.views, A = RP.actions;
   const tip = UI.tip;
 
-  UI.acctSeg = () => UI.seg({ key: "acct-view", label: "View", act: "tab", attr: "tab", value: state.route.tab === "schedule" ? "schedule" : "accounts", options: [["accounts", "Accounts"], ["schedule", "Schedule"]] });
+  const calendar = (a) => {
+    const queue = RP.zernioQueue(a.posts || []), last = queue.at(-1);
+    const summary = last ? `${RP.plural(queue.length, "post")} on Zernio · Last ${RP.stamp(last.scheduled_at)}` : "No upcoming posts on Zernio";
+    return `<button class="cell acct-calendar" data-act="account-calendar" data-slug="${esc(a.slug)}">
+      ${icon("calendar")}<span class="grow">Calendar<span class="t-foot">${esc(summary)}</span></span>${icon("right", "ic-s")}</button>`;
+  };
 
   const videosOf = (posts) => new Set(posts.map((p) => p.content)).size;
   const fact = (a) => {
@@ -18,16 +23,17 @@
   const badges = (a) => (a.platforms || []).map((p) => { const s = UI.session(p.status); return `<span class="pbadge" ${tip(`${UI.platName(p.platform)} ${UI.handle(p.handle)} · ${s.label}`)}>${UI.plat(p.platform).replace(/data-tip="[^"]*"/, "")}<i class="dot dot-${s.dot}"></i></span>`; }).join("");
 
   V.accounts = () => {
-    const ctl = `<div class="ctl" id="ctl">${UI.acctSeg()}</div>`;
-    if (!data.accounts) return ctl + (data.errors.accounts ? UI.empty({ iconName: "exclaim", title: "Can't read the accounts", text: data.errors.accounts.message }) : "");
-    if (!data.accounts.length) return ctl + UI.empty({ iconName: "user", title: "No accounts yet", actions: `<button class="btn btn-tint" data-act="ask" data-text="${esc('Create my first Ralphy account: ralphy account new "<name>" --niche <niche>')}">${icon("send", "ic-s")}Copy for the agent</button>` });
+    if (!data.accounts) return data.errors.accounts ? UI.empty({ iconName: "exclaim", title: "Can't read the accounts", text: data.errors.accounts.message }) : "";
+    const toolbar = UI.srAccounts?.() ?? "";
+    if (!data.accounts.some(a => !a.archived)) return toolbar + UI.empty({ iconName: "user", title: "No active accounts" });
     const q = state.query.trim().toLowerCase();
-    const list = data.accounts.filter((a) => !q || `${a.name} ${a.slug}`.toLowerCase().includes(q));
-    return ctl + `<div class="acct-list">${list.map((a) => `<button class="acct" data-act="account-open" data-slug="${esc(a.slug)}" aria-label="${esc(a.name)}">
+    const list = data.accounts.filter((a) => !a.archived && (!q || `${a.name} ${a.slug}`.toLowerCase().includes(q)));
+    if (!list.length) return toolbar + UI.empty({ iconName: "search", title: "No matching accounts", actions: '<button class="btn" data-act="search-clear">Clear search</button>' });
+    return toolbar + `<div class="acct-list">${list.map((a) => `<div class="acct-pair"><button class="acct" data-act="account-open" data-slug="${esc(a.slug)}" aria-label="${esc(a.name)}">
         ${UI.avatar(a.slug)}
         <span class="lrow-b"><span class="lrow-t ell">${esc(a.name)}</span>${fact(a)}</span>
         <span class="acct-plats">${badges(a)}</span>${icon("right")}
-      </button>`).join("")}</div>`;
+      </button>${UI.accountSeries?.(a) ?? ""}${calendar(a)}</div>`).join("")}</div>`;
   };
 
   /* ---------- the account sheet ---------- */
@@ -75,7 +81,7 @@
     const marks = [...posts].sort(byPlatform).map((p) => UI.plat(p.platform)).join("");
     const trail = planned.length
       ? `<button class="btn btn-sm btn-tint" data-act="post-approve" data-post="${esc(planned.map((p) => p.id).join(","))}" ${busy ? "disabled" : ""} ${tip("Allow the agent to upload it")}>${busy ? '<i class="spin"></i>' : icon("check", "ic-s")}Approve</button>`
-      : posts[0].status === "approved" ? "" : UI.postGlyph(posts[0].status);  // approved is what Upcoming means
+      : posts[0].status === "approved" ? "" : (UI.postGlyphFor ? UI.postGlyphFor(posts[0]) : UI.postGlyph(posts[0].status));  // approved is what Upcoming means
     return `<div class="lrow prow" ${item ? `role="button" tabindex="0" data-act="open-item" data-id="${esc(item.id)}" data-tab="posts"` : ""}>
       ${UI.thumb(item?.poster)}
       <div class="lrow-b"><div class="lrow-t ell">${esc(title)}</div>
@@ -87,7 +93,12 @@
     const a = RP.account(slug); if (!a) return "";
     const posts = a.posts || [];
     const attention = posts.filter((p) => RP.ATTENTION.includes(p.status));
-    const upcoming = groupBy(posts.filter((p) => RP.UPCOMING.includes(p.status)), (p) => `${p.content}|${p.scheduled_at || ""}`);
+    const now = Date.now();
+    const active = posts.filter((p) => RP.UPCOMING.includes(p.status));
+    const key = (p) => `${p.content}|${p.scheduled_at || ""}|${RP.isZernioPost(p)}`;
+    const upcoming = groupBy(active.filter((p) => Date.parse(p.scheduled_at) > now), key)
+      .sort((a, b) => Date.parse(a[0].scheduled_at) - Date.parse(b[0].scheduled_at));
+    const pending = groupBy(active.filter((p) => !(Date.parse(p.scheduled_at) > now)), key);
     const posted = groupBy(posts.filter((p) => p.status === "published"), (p) => p.content)
       .sort((x, y) => String(y.map((p) => p.posted_at).sort().pop()).localeCompare(String(x.map((p) => p.posted_at).sort().pop())));
     const section = (title, n, rows, cls = "") => (n ? `<div class="sect ${cls}">${title}<span class="n">${n}</span></div><div class="list acct-posts">${rows}</div>` : "");
@@ -97,17 +108,32 @@
     const sub = [live ? `${live} live` : "", planned ? `${planned} planned` : "", !live && !planned ? RP.plural(a.videos, "video") : ""].filter(Boolean).join(" · ");
     const title = `<span class="ell">${esc(a.name)}</span><div class="t-sub ell">${esc(sub)}</div>`;
     const videos = `<button class="cell" data-act="account-videos" data-slug="${esc(a.slug)}">${icon("film")}<span class="grow">Videos</span><span class="cell-v t-num">${a.videos}</span>${icon("right", "ic-s")}</button>`;
-    const body = `<div class="sect">Platforms</div>${platformRows(a)}
+    const body = `<div class="row sr-actions">
+      <button class="btn btn-sm" data-act="account-edit" data-slug="${esc(a.slug)}">Edit account</button>
+      <button class="btn btn-sm btn-plain" data-act="sr-archive" data-slug="${esc(a.slug)}">Archive</button></div>
+      <div class="group">${calendar(a)}${UI.accountSeries?.(a) ?? ""}</div>
+      ${UI.accountSeriesList?.(a) ?? ""}
+      <div class="sect">Platforms</div>${platformRows(a)}
+      ${V.zernioBlock?.(a.slug) ?? ""}
+      ${section("Upcoming", planned, upcoming.map(upcomingRow).join(""))}
       ${section("Needs a look", attention.length, attention.map((p) => UI.postRow(p, { dest: "plat" })).join(""), "is-bad")}
       ${numerals(a)}
       ${section("Posted", live, posted.map(postedRow).join(""))}
-      ${section("Upcoming", planned, upcoming.map(upcomingRow).join(""))}
+      ${section("Past due or no time set", pending.length, pending.map(upcomingRow).join(""))}
       <div class="group mt">${plan}${videos}</div>`;
     return UI.sheet({ title, label: a.name, body, cls: "acct-sheet", lead });
   };
 
   /* ---------- actions ---------- */
   A["account-open"] = (el) => RP.go({ tab: "accounts", account: el.dataset.slug });
+  A["account-calendar"] = (el) => {
+    state.content.platform = "all";
+    state.schedule.day = null;
+    state.schedule.anchor = RP.dayKey(new Date());
+    state.overlay = null;
+    RP.remember("scope", el.dataset.slug);
+    RP.go({ tab: "schedule", account: el.dataset.slug });
+  };
   A["account-videos"] = (el) => { state.scope = el.dataset.slug; RP.remember("scope", state.scope); state.overlay = null; RP.go({ tab: "content" }); };
   A["post-menu"] = (el) => {
     const ids = el.dataset.post.split(","), group = RP.allPosts().filter((p) => ids.includes(p.id)); if (!group.length) return;
@@ -116,7 +142,8 @@
     const planned = group.filter((p) => p.status === "planned").map((p) => p.id);
     const cancellable = group.filter((p) => ["planned", "approved", "failed", "needs_login"].includes(p.status)).map((p) => p.id);
     const items = [
-      planned.length ? `<button class="mi" data-act="post-approve" data-post="${esc(planned.join(","))}">${icon("check", "ic-s")}<span class="mi-l">Approve</span></button>` : "",
+      RP.zernioPostItems?.(group) ?? "",
+      planned.length ?`<button class="mi" data-act="post-approve" data-post="${esc(planned.join(","))}">${icon("check", "ic-s")}<span class="mi-l">Approve</span></button>` : "",
       !many && ["failed", "needs_login"].includes(post.status) ? ask(`Retry post ${post.id} after checking the ${UI.platName(post.platform)} session: ralphy account check ${post.account} ${post.platform}, then ralphy post run ${post.id}`, "Retry") : "",
       !many && post.status === "unknown" ? ask(`Check whether post ${post.id} went live on ${UI.platName(post.platform)} ${UI.handle(post.handle)}, then record it: ralphy post resolve ${post.id} --url <post url> (or --failed)`, "Resolve") : "",
       cancellable.length ? `<button class="mi is-danger" data-act="post-cancel" data-post="${esc(cancellable.join(","))}">${icon("x", "ic-s")}<span class="mi-l">${many ? "Cancel these posts" : "Cancel post"}</span></button>` : "",

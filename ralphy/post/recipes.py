@@ -910,3 +910,17 @@ def safe_session(recipe: Recipe, context, page) -> Session:
     if session.state == "ok" and not session.user_id:
         return Session("unknown", None, "signed in, but the platform user id is not readable on this page")
     return session
+
+
+def settled_session(recipe: Recipe, context, page, wait_s: int = 20) -> Session:
+    """`safe_session`, read again about once a second while it is `unknown`, for up to `wait_s`. YouTube Studio
+    lands on /channel/<id> (the only place its channel id shows) a few seconds after its first load, so one early
+    read is not a sign-out."""
+    deadline = time.monotonic() + wait_s
+    state = safe_session(recipe, context, page)
+    for _ in range(wait_s):
+        if state.state != "unknown" or time.monotonic() > deadline:
+            break
+        page.wait_for_timeout(1_000)
+        state = safe_session(recipe, context, page)
+    return state

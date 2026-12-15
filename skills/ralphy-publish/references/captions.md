@@ -28,6 +28,8 @@ A caption that could sit under any video is wrong.
   when the chat is Russian.
 - Match the niche register: meme formats talk like memes, a brand talks like the brand.
 - The CTA keyword in the caption matches the one in the video exactly.
+- Run the caption through `ralphy tool script_lint` and the slop families of
+  `ralphy-script/references/slop.md`; a caption is read in one glance, so one tell sinks it.
 
 ## Hashtags
 

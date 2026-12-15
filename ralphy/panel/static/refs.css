@@ -1,0 +1,79 @@
+/* Ralphy panel — References: pulled refs as posters, and a stage to swipe through them and decide. */
+
+/* the grid */
+.rf-card.is-skip .poster { opacity: .42; }
+.rf-card.is-skip .card-t { color: var(--ink-3); }
+.rf-rub { margin-top: -3px; padding: 0 2px; font: 500 12px/1.2 var(--font); color: var(--accent-ink); }
+.rf-actions { align-items: center; gap: 6px; }
+.rf-actions .popbtn { max-width: 170px; }
+.rf-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 22px; padding-top: 12px; border-top: .5px solid var(--line); }
+/* delete: a dark round button in the poster's top-left corner, shown on hover or keyboard focus */
+.rf-del { position: absolute; top: 7px; left: 7px; z-index: 3; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(0, 0, 0, .5); color: #fff; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); opacity: 0; transition: opacity .15s, background .15s, transform .15s var(--ease); }
+.rf-del .ic { width: 14px; height: 14px; }
+.rf-card:hover .rf-del, .rf-card:focus-visible .rf-del, .rf-del:focus-visible { opacity: 1; }
+.rf-del:hover { background: var(--bad-fill); } .rf-del:active { transform: scale(.92); }
+@media (hover: none) { .rf-del { opacity: 1; } }
+
+/* the stage: dark video on the left (top on a narrow panel), the decision beside it */
+.rv { position: absolute; inset: 0; z-index: 12; display: grid; grid-template-rows: minmax(0, 60%) minmax(0, 1fr); background: var(--bg); animation: rp-viewer .3s var(--ease); }
+.rv-stage { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; isolation: isolate; background: #000; color: #fff; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.rv-stage:focus { outline: none; }
+.rv-stage .ibtn { color: #fff; } .rv-stage .ibtn:hover { background: rgba(255, 255, 255, .16); }
+.rv-stage .ibtn[aria-pressed="true"] { background: rgba(255, 255, 255, .24); color: #fff; }
+.rv-stage :focus-visible { outline-color: rgba(255, 255, 255, .75); }
+.rv-top { display: flex; align-items: center; gap: 2px; padding: 8px 8px 0; }
+.rv-top .v-pos { text-align: center; }
+.rv-player { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; justify-items: center; min-height: 0; padding: 6px 4px; }
+.rv-player .v-nav { width: 40px; height: 40px; }
+.rv-player .v-nav .ic { width: 20px; height: 20px; }
+.rv-frame { container-type: size; display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; }
+.rv-screen video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.rv-screen.is-paused .bigplay i { opacity: 1; transform: none; }
+.rv-from-right .rv-screen { animation: rv-in-right .26s var(--ease); }
+.rv-from-left .rv-screen { animation: rv-in-left .26s var(--ease); }
+@keyframes rv-in-right { from { transform: translateX(36px); opacity: .35; } }
+@keyframes rv-in-left { from { transform: translateX(-36px); opacity: .35; } }
+.rv-from-right, .rv-from-left { animation: none; }
+.rv-novideo { display: grid; place-content: center; justify-items: center; gap: 10px; height: 100%; padding: 16px; color: rgba(255, 255, 255, .85); text-align: center; text-decoration: none; font-size: 13px; }
+.rv-progress { height: 3px; margin: 0 14px 10px; border-radius: 2px; background: rgba(255, 255, 255, .18); overflow: hidden; }
+.rv-progress i { display: block; width: 0; height: 100%; background: #fff; }
+
+.rv-side { display: grid; align-content: start; gap: 14px; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px 16px 22px; }
+.rv-head { display: flex; align-items: center; gap: 8px; }
+.rv-author { display: flex; align-items: center; gap: 7px; min-width: 0; font: 600 16px/1.2 var(--font); letter-spacing: -.015em; }
+.rv-author a { color: inherit; text-decoration: none; } .rv-author a:hover { text-decoration: underline; }
+.rv-cap { font-size: 13px; line-height: 1.4; color: var(--ink-2); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.rv-cap.is-open { display: block; }
+.rv-decide { display: grid; grid-template-columns: 1fr 1fr 42px; gap: 8px; }
+.rv-decide .btn { height: 42px; border-radius: 12px; font-size: 15px; }
+.rv-decide .rv-del { padding: 0; color: var(--ink-2); } .rv-decide .rv-del:hover { background: var(--bad-soft); color: var(--bad); }
+.rv-pick.is-on { background: var(--ok-soft); color: var(--ok); }
+.rv-skip.is-on { background: var(--bad-soft); color: var(--bad); }
+.rv-rubrics { display: flex; flex-wrap: wrap; gap: 6px; }
+.rv-chip { height: 30px; padding: 0 12px; border-radius: 15px; background: var(--fill); color: var(--ink); font: 500 13px/1 var(--font); transition: background .15s, transform .15s var(--ease); }
+.rv-chip:hover { background: var(--fill-2); } .rv-chip:active { transform: scale(.96); }
+.rv-chip[aria-checked="true"] { background: var(--accent); color: #fff; }
+.rv-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.rv-tags span { padding: 3px 8px; border-radius: 10px; box-shadow: inset 0 0 0 .5px var(--line-2); font-size: 12px; color: var(--ink-2); }
+.rv-notes { display: grid; gap: 8px; }
+.rv-note { padding: 8px 10px 4px; border-radius: 10px; background: var(--bg-2); }
+.rv-note-t { font-size: 14px; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rv-note-m { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
+.rv-note-m .ibtn { opacity: 0; transition: opacity .15s; } .rv-note:hover .rv-note-m .ibtn, .rv-note-m .ibtn:focus-visible { opacity: 1; }
+.rv-compose { position: relative; }
+.rv-notes textarea { display: block; width: 100%; min-height: 66px; max-height: 240px; padding: 9px 44px 9px 11px; border: 0; border-radius: 10px; background: var(--bg-2); box-shadow: inset 0 0 0 .5px var(--line-2); color: var(--ink); font: 400 14px/1.35 var(--font); resize: none; field-sizing: content; }
+/* send: a round accent arrow in the box's corner, there only while the box has text */
+.rv-send { position: absolute; right: 7px; bottom: 7px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; transition: opacity .15s, transform .15s var(--ease); }
+.rv-send .ic { width: 15px; height: 15px; stroke-width: 2; }
+.rv-send:hover { background: color-mix(in srgb, var(--accent) 88%, #000); } .rv-send:active { transform: scale(.92); }
+.rv-send:disabled { opacity: 0; transform: scale(.7); pointer-events: none; }
+.rv-notes textarea:focus { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-soft); }
+.rv-hint { color: var(--ink-3); }
+.rv-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: .5px solid var(--line); }
+.rv-keys { color: var(--ink-3); }
+
+@container panel (min-width: 720px) {
+  .rv { grid-template-rows: none; grid-template-columns: minmax(0, 1fr) 380px; }
+  .rv-side { padding: 18px 20px 24px; box-shadow: -.5px 0 0 var(--line); }
+}
+@media (prefers-reduced-motion: reduce) { .rv, .rv-screen { animation: none !important; } }

@@ -7,6 +7,7 @@ requires-python = ">=3.11"
 dependencies = [
   "pyyaml>=6.0.2",
   "patchright>=1.52",
+  "backports-zstd>=1.0 ; python_full_version < '3.14'",
 ]
 
 [project.scripts]

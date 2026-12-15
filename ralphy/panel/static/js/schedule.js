@@ -1,88 +1,219 @@
-/* Ralphy panel: Schedule, the second view of Accounts. Posts by `scheduled_at` (or `posted_at`), a week or a list. */
+/* Ralphy panel: posting calendar. Dates and delivery times use the browser's local zone. */
 (function () {
   "use strict";
   const RP = window.RP, { esc, icon } = RP, state = RP.state, data = RP.data, UI = RP.ui, V = RP.views, A = RP.actions;
   const s = state.schedule;
-  const tip = UI.tip;
-
-  const keyOf = (iso) => RP.dayKey(new Date(iso));
+  const today = () => RP.dayKey(new Date());
   const fromKey = (key) => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d); };
   const addDays = (key, n) => { const d = fromKey(key); d.setDate(d.getDate() + n); return RP.dayKey(d); };
-  const monday = (key) => { const d = fromKey(key), wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd); return RP.dayKey(d); };
-  const today = () => RP.dayKey(new Date());
-
-  const posts = () => RP.allPosts()
-    .filter((p) => p.status !== "cancelled" && (state.scope === "all" || p.account === state.scope))
-    .sort((a, b) => String(RP.postWhen(a) || "").localeCompare(String(RP.postWhen(b) || "")));
-  const onDay = (list, key) => list.filter((p) => RP.postWhen(p) && keyOf(RP.postWhen(p)) === key);
-  /* one calendar card per video, account and minute: its platforms side by side */
-  const together = (list) => { const out = new Map(); for (const p of list) { const k = `${p.content}|${p.account}|${String(RP.postWhen(p)).slice(0, 16)}`; if (!out.has(k)) out.set(k, []); out.get(k).push(p); } return [...out.values()].map((g) => g.sort(UI.byPlatform)); };
-  const groupStatus = (g) => g.find((p) => RP.ATTENTION.includes(p.status))?.status || (g.every((p) => p.status === "published") ? "published" : g.find((p) => p.status === "planned")?.status || g[0].status);
-  const dots = (list) => list.slice(0, 3).map((p) => `<i class="dot ${RP.ATTENTION.includes(p.status) ? "dot-bad" : `dot-${RP.face(p.account).color}`}"></i>`).join("");
-
-  const ctl = () => `<div class="ctl" id="ctl">${UI.acctSeg()}<div class="ctl-actions">
-      <button class="ibtn" data-act="schedule-filter" aria-haspopup="menu" aria-label="View and filters" ${state.scope !== "all" ? 'aria-pressed="true"' : ""} ${tip("View and filters")}>${icon("sliders")}</button>
-      <button class="ibtn cal-add" data-act="ask" data-text="${esc("Plan a post: ralphy post plan <content-id> --to <account>:<platform> --at <ISO time> --caption \"<caption>\"")}" aria-label="Plan a post" ${tip("Plan a post")}>${icon("plus")}</button>
-    </div></div>`;
-  const chips = () => (state.scope !== "all" ? `<div class="chips"><span class="chip">${UI.dot(state.scope, false)}${esc(RP.face(state.scope).name)}<button data-act="scope" data-scope="all" aria-label="Every account">${icon("x", "ic-s")}</button></span></div>` : "");
-  const row = (p) => `<div class="post-wrap"><span class="post-time t-num">${RP.postWhen(p) ? RP.time(RP.postWhen(p)) : "–"}</span>${UI.postRow(p, { when: false })}</div>`;
-  const dated = (p) => `<div class="post-wrap">${UI.postRow(p)}</div>`;
-  const nothing = (text) => `<div class="cal-none">${icon("calendar", "ic-l")}<span>${esc(text)}</span></div>`;
-
-  V.schedule = () => {
-    if (!data.accounts) return ctl() + (data.errors.accounts ? UI.empty({ iconName: "exclaim", title: "Can't read the posts", text: data.errors.accounts.message }) : "");
-    const list = posts(), attention = list.filter((p) => RP.ATTENTION.includes(p.status));
-    const alert = attention.length && s.mode !== "list" ? `<button class="cal-alert" data-act="schedule-mode" data-v="list">${UI.glyph("bad", "exclaim", "glyph-s")}${attention.length} to check${icon("right", "ic-s")}</button>` : "";
-    return ctl() + chips() + (s.mode === "list" ? listView(list) : weekView(list, alert));
+  const monday = (key) => addDays(key, -(fromKey(key).getDay() + 6) % 7);
+  const dayOf = (p) => RP.postWhen(p) ? RP.dayKey(new Date(RP.postWhen(p))) : null;
+  const stamp = (p) => Date.parse(RP.postWhen(p));
+  const monthName = (date) => `${date.toLocaleString("en-GB", { month: "long" })} <span>${date.getFullYear()}</span>`;
+  const dayName = (key) => key === today() ? "Today" : key === addDays(today(), 1) ? "Tomorrow" : RP.day(fromKey(key));
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Local time";
+  const modes = [["month", "Month"], ["week", "Week"], ["list", "List"]];
+  const byDay = (posts) => {
+    const groups = new Map();
+    for (const p of posts) {
+      const key = dayOf(p);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(p);
+    }
+    return groups;
+  };
+  const upcoming = (p, now) => RP.UPCOMING.includes(p.status) && stamp(p) > now;
+  const unconfirmed = (p) => RP.isZernioPost(p) && !(stamp(p) > Date.now());
+  const kind = (post) => RP.isZernioPost(post) && !unconfirmed(post) ? "scheduled" : post.status === "published" ? "posted" : "other";
+  const statusText = (p) => RP.isZernioPost(p) ? RP.zernioLabel(p) : UI.post(p.status).label;
+  const dot = (type) => `<i class="dot cal-dot-${type}" aria-hidden="true"></i>`;
+  const dots = (items) => {
+    const kinds = items.map(kind);
+    const types = ["scheduled", "posted", "other"].filter((type) => kinds.includes(type));
+    let spare = 3 - types.length;
+    return types.map((type) => {
+      const extra = Math.min(spare, kinds.filter((k) => k === type).length - 1);
+      spare -= extra;
+      return dot(type).repeat(1 + extra);
+    }).join("");
   };
 
-  function weekView(list, alert) {
-    const start = monday(s.anchor), days = [...Array(7)].map((_, i) => addDays(start, i)), now = today();
-    if (!days.includes(s.day)) s.day = days.includes(now) ? now : start;
-    const first = fromKey(start);
-    const title = `${first.toLocaleString("en-GB", { month: "long" })} <span>${first.getFullYear()}</span>`;
-    const head = `<div class="cal-head"><h2 class="cal-title">${title}</h2>
-      ${days.includes(now) ? "" : `<button class="btn btn-plain btn-sm" data-act="schedule-today">Today</button>`}
-      <button class="ibtn" data-act="schedule-week" data-d="-7" aria-label="Previous week" ${tip("Previous week")}>${icon("left")}</button>
-      <button class="ibtn" data-act="schedule-week" data-d="7" aria-label="Next week" ${tip("Next week")}>${icon("right")}</button></div>`;
-    const strip = `<div class="cal-week cal-narrow" role="tablist" aria-label="Days">${days.map((k) => { const d = fromKey(k), on = onDay(list, k); return `<button class="cal-day ${k === now ? "is-today" : ""}" role="tab" aria-pressed="${k === s.day}" data-act="schedule-day" data-v="${k}" aria-label="${esc(RP.longDay(d))}${on.length ? `, ${RP.plural(on.length, "post")}` : ""}">
-        <span class="cal-wd">${d.toLocaleString("en-GB", { weekday: "narrow" })}</span><span class="cal-n t-num">${d.getDate()}</span><span class="cal-dots">${dots(on)}</span></button>`; }).join("")}</div>`;
-    const day = onDay(list, s.day);
-    const dayList = `<div class="cal-narrow"><div class="sect cal-sect">${esc(RP.longDay(fromKey(s.day)))}</div>${day.length ? `<div class="cal-list">${day.map(row).join("")}</div>` : nothing("Nothing on this day")}</div>`;
-    const grid = `<div class="wk cal-wide">${days.map((k) => { const d = fromKey(k), on = onDay(list, k); return `<div class="wk-col ${k === now ? "is-today" : ""}">
-        <div class="wk-h"><span>${d.toLocaleString("en-GB", { weekday: "short" })}</span><b class="t-num">${d.getDate()}</b></div>
-        ${together(on).map((g) => { const p = g[0], item = RP.item(p.content), status = groupStatus(g); return `<button class="wpost" ${item ? `data-act="open-item" data-id="${esc(item.id)}" data-tab="posts" draggable="true" data-drag-path="${esc(item.drag_path)}" data-drag-label="${esc(item.title)}"` : ""} ${tip(`${item ? UI.shortTitle(item.title) : p.content} · ${UI.post(status).label}`)}>
-          ${UI.thumb(item?.poster, "thumb-s")}<span class="wpost-b"><b class="t-num">${RP.time(RP.postWhen(p))}</b><span class="wpost-d">${UI.dot(p.account, false)}${g.map((x) => UI.plat(x.platform)).join("")}</span><span class="wpost-t ell">${esc(item ? UI.shortTitle(item.title) : p.content)}</span></span>${UI.postGlyph(status, "glyph-s")}</button>`; }).join("")}
-      </div>`; }).join("")}</div>`;
-    const empty = !list.length ? `<div class="cal-wide">${nothing("Nothing planned yet")}</div>` : "";
-    return head + strip + (alert ? `<div>${alert}</div>` : "") + dayList + grid + empty;
+  const controls = () => `<div class="ctl cal-ctl" id="ctl">
+    ${UI.accountChoice()}${UI.platformChoice()}${UI.platformMenu()}
+    ${UI.seg({ key: "calendar-mode", label: "Calendar view", value: s.mode, act: "schedule-mode", options: modes })}
+    <div class="cal-actions">${UI.syncButton()}
+      <button class="ibtn cal-add" data-act="ask" data-text="${esc(`Plan a post for ${state.scope === "all" ? "my account" : state.scope}: ralphy post plan <content-id> --to ${state.scope === "all" ? "<account>" : state.scope}:${state.content.platform === "all" ? "<platform>" : state.content.platform} --at <ISO time> --caption "<caption>"`)}" aria-label="Copy a post plan request" ${UI.tip("Plan a post · copy for the agent")}>${icon("plus")}</button>
+    </div>
+  </div>`;
+  const jump = (label, post) => `<button type="button" class="cal-jump" data-act="schedule-jump" data-v="${dayOf(post)}" ${UI.tip(`${RP.date(post.scheduled_at)} · ${RP.time(post.scheduled_at)} · ${zone}`)}>
+    <span>${label}</span> <b class="t-num">${esc(label === "Next" ? dayName(dayOf(post)) : RP.day(post.scheduled_at))} · ${RP.time(post.scheduled_at)}</b></button>`;
+  const overview = (queue, waiting) => `<div class="cal-overview">
+    <div class="cal-summary">
+      <strong>${queue.length ? `${RP.plural(queue.length, "post")} on Zernio` : "No upcoming posts on Zernio"}</strong>
+      ${queue.length > 1 ? jump("Next", queue[0]) : ""}${queue.length ? jump("Last", queue.at(-1)) : ""}
+      ${waiting ? `<span class="t-foot">${waiting} awaiting sync</span>` : ""}
+    </div>
+    <button class="btn btn-plain btn-sm" data-act="show-drafts">View drafts${icon("right", "ic-s")}</button>
+  </div>`;
+
+  /* Published dates reflect actual delivery. */
+  const empty = (text) => `<div class="cal-none">${icon("calendar", "ic-l")}<span>${esc(text)}</span></div>`;
+  const row = (p, dated = false) => `<div class="post-wrap">
+    ${RP.postWhen(p) ? `<span class="post-time t-num">${RP.time(RP.postWhen(p))}${dated ? `<small>${esc(RP.date(RP.postWhen(p)))}</small>` : ""}</span>` : ""}
+    ${UI.postRow(p, { when: false, dest: state.scope === "all" ? "full" : "plat", status: statusText(p) })}
+  </div>`;
+  const rows = (items, dated = false) => `<div class="cal-list">${items.map((p) => row(p, dated)).join("")}</div>`;
+  const dayRows = (items) => [...byDay(items)].map(([key, day]) =>
+    `<h3 class="sect cal-sect">${esc(dayName(key))}<span class="n">${day.length}</span></h3>${rows(day)}`).join("");
+  const alert = (items) => items.length ? `<button class="cal-alert" data-act="schedule-attention">${UI.glyph("bad", "exclaim", "glyph-s")}${items.length} to check${icon("right", "ic-s")}</button>` : "";
+  const nav = (title, unit) => `<div class="cal-head">
+    <h2 class="cal-title" aria-live="polite">${title}</h2>
+    <button class="ibtn" data-act="schedule-step" data-d="-1" aria-label="Previous ${unit}">${icon("left")}</button>
+    <button class="btn btn-plain btn-sm" data-act="schedule-today">Today</button>
+    <button class="ibtn" data-act="schedule-step" data-d="1" aria-label="Next ${unit}">${icon("right")}</button>
+  </div>`;
+  const dayButton = (key, items, selected, narrow = false) => {
+    const d = fromKey(key), now = key === today();
+    const queued = items.filter((p) => kind(p) === "scheduled").length;
+    const label = `${RP.longDay(d)}, ${RP.plural(items.length, "post")}${queued ? `, ${queued} on Zernio` : ""}`;
+    return `<button class="cal-day${now ? " is-today" : ""}" type="button" aria-pressed="${key === selected}" ${now ? 'aria-current="date"' : ""}
+        data-act="schedule-day" data-v="${key}" aria-label="${esc(label)}" ${UI.tip(label)}>
+      ${narrow ? `<span class="cal-wd">${d.toLocaleString("en-GB", { weekday: "short" })}</span>` : ""}
+      <span class="cal-n t-num">${d.getDate()}</span><span class="cal-dots">${dots(items)}</span>
+    </button>`;
+  };
+
+  function monthView(groups, ahead, attention) {
+    const d = fromKey(s.anchor), first = new Date(d.getFullYear(), d.getMonth(), 1);
+    const leading = (first.getDay() + 6) % 7, length = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    const dates = Array.from({ length }, (_, i) => addDays(RP.dayKey(first), i));
+    const selected = s.day && dates.includes(s.day) ? s.day : null;
+    const items = selected ? groups.get(selected) || [] : ahead;
+    const month = `<div class="cal-month">
+      ${nav(monthName(d), "month")}
+      <div class="cal-week" role="group" aria-label="Days">
+        ${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name) => `<span class="cal-wd">${name}</span>`).join("")}
+        ${'<span aria-hidden="true"></span>'.repeat(leading)}
+        ${dates.map((key) => dayButton(key, groups.get(key) || [], selected)).join("")}
+      </div>
+      <div class="cal-key t-foot"><span>${dot("scheduled")}Zernio</span><span>${dot("posted")}Posted</span><span ${UI.tip("Local plans, pending uploads and posts to check")}>${dot("other")}Pending</span></div>
+      ${alert(attention)}
+    </div>`;
+    const agenda = `<section class="cal-agenda" aria-label="Agenda">
+      <div class="cal-head"><h2 class="cal-title" aria-live="polite">${selected ? esc(RP.longDay(fromKey(selected))) : "Upcoming"}</h2>
+        ${selected ? `<button class="btn btn-plain btn-sm" data-act="schedule-upcoming">Upcoming</button>` : `<span class="t-foot">${esc(zone)}</span>`}
+      </div>
+      ${!items.length ? empty(selected ? "No posts on this day" : "No upcoming posts") : selected ? rows(items) : dayRows(items)}
+    </section>`;
+    return `<div class="cal-split">${month}${agenda}</div>`;
   }
 
-  function listView(list) {
-    const now = today(), attention = list.filter((p) => RP.ATTENTION.includes(p.status));
-    const ahead = list.filter((p) => !RP.ATTENTION.includes(p.status) && RP.postWhen(p) && keyOf(RP.postWhen(p)) >= now);
-    const unscheduled = list.filter((p) => !RP.postWhen(p) && !RP.ATTENTION.includes(p.status));
-    const recent = list.filter((p) => p.status === "published" && RP.postWhen(p) && keyOf(RP.postWhen(p)) < now).reverse().slice(0, 20);
-    const groups = {};
-    for (const p of ahead) (groups[keyOf(RP.postWhen(p))] ??= []).push(p);
-    let html = "";
-    if (attention.length) html += `<div class="sect cal-sect is-bad">Needs a look<span class="n">${attention.length}</span></div><div class="cal-list">${attention.map(dated).join("")}</div>`;
-    for (const [k, items] of Object.entries(groups)) html += `<div class="sect cal-sect">${esc(k === now ? "Today" : RP.longDay(fromKey(k)))}</div><div class="cal-list">${items.map(row).join("")}</div>`;
-    if (unscheduled.length) html += `<div class="sect cal-sect">No time yet<span class="n">${unscheduled.length}</span></div><div class="cal-list">${unscheduled.map(dated).join("")}</div>`;
-    if (recent.length) html += `<div class="sect cal-sect">Posted<span class="n">${recent.length}</span></div><div class="cal-list">${recent.map(dated).join("")}</div>`;
-    return html || nothing("Nothing planned yet");
+  /* In the seven-column week, show platforms together only when their delivery and state match. */
+  const together = (list) => {
+    const out = new Map();
+    for (const p of list) {
+      const key = `${p.content}|${p.account}|${Math.floor(stamp(p) / 60000)}|${statusText(p)}`;
+      if (!out.has(key)) out.set(key, []);
+      out.get(key).push(p);
+    }
+    return [...out.values()].map((g) => g.sort(UI.byPlatform));
+  };
+  function weekCard(group) {
+    const p = group[0], item = RP.item(p.content), title = item ? UI.shortTitle(item.title) : p.content;
+    const label = [RP.time(RP.postWhen(p)), title, RP.face(p.account).name, ...group.map((x) => UI.platName(x.platform)), statusText(p)].join(" · ");
+    return `<button class="wpost" ${item ? `data-act="open-item" data-id="${esc(item.id)}" data-tab="posts" draggable="true" data-drag-path="${esc(item.drag_path)}" data-drag-label="${esc(item.title)}"` : "disabled"}
+      aria-label="${esc(label)}" ${UI.tip(label)}>
+      ${UI.thumb(item?.poster, "thumb-s")}<span class="wpost-b"><b class="t-num">${RP.time(RP.postWhen(p))}</b>
+      <span class="wpost-d">${state.scope === "all" ? UI.dot(p.account, false) : ""}${group.map((x) => UI.plat(x.platform)).join("")}</span></span>
+      ${UI.postGlyphFor(p, "glyph-s")}<span class="wpost-t ell">${esc(title)}</span></button>`;
   }
+  function weekView(groups, attention) {
+    const start = monday(s.anchor), days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+    const selected = days.includes(s.day) ? s.day : days.includes(today()) ? today() : start;
+    const first = fromKey(start), last = fromKey(days[6]);
+    const title = first.getMonth() === last.getMonth() ? monthName(first) :
+      `${first.toLocaleString("en-GB", { month: "short" })} – ${last.toLocaleString("en-GB", { month: "short" })} <span>${last.getFullYear()}</span>`;
+    const day = groups.get(selected) || [];
+    const strip = `<div class="cal-week cal-narrow" role="group" aria-label="Days">${days.map((k) => dayButton(k, groups.get(k) || [], selected, true)).join("")}</div>
+      <div class="cal-narrow"><h3 class="sect cal-sect">${esc(RP.longDay(fromKey(selected)))}</h3>${day.length ? rows(day) : empty("No posts on this day")}</div>`;
+    const grid = `<div class="wk cal-wide">${days.map((k) => {
+      const d = fromKey(k);
+      return `<div class="wk-col ${k === today() ? "is-today" : ""}">
+        <div class="wk-h"><span>${d.toLocaleString("en-GB", { weekday: "short" })}</span><b class="t-num">${d.getDate()}</b></div>
+        ${together(groups.get(k) || []).map(weekCard).join("")}</div>`;
+    }).join("")}</div>`;
+    return nav(title, "week") + strip + grid + alert(attention);
+  }
+
+  function listView(list, ahead, attention, now) {
+    const pending = list.filter((p) => RP.UPCOMING.includes(p.status) && !upcoming(p, now));
+    const recent = list.filter((p) => p.status === "published").reverse().slice(0, 20);
+    const section = (id, name, items) => items.length ? `<h3 id="${id}" class="sect cal-sect" tabindex="-1">${name}<span class="n">${items.length}</span></h3>${rows(items, true)}` : "";
+    return `<div class="cal-stream">${dayRows(ahead) + section("needs-attention", "Needs a look", attention)
+      + section("pending", "Past due or no time set", pending) + section("recent", "Recently posted", recent) || empty("No posts yet")}</div>`;
+  }
+
+  V.schedule = () => {
+    if (data.errors.accounts) return UI.empty({ iconName: "exclaim", title: "Can't read the posts", text: data.errors.accounts.message,
+      actions: '<button class="btn" data-act="reload">Reload</button>' });
+    if (!data.accounts) return '<div class="skeleton cal-loading" aria-label="Loading calendar"><div class="card-t"></div><div class="card-t"></div></div>';
+    const now = Date.now();
+    const list = RP.allPosts().filter((p) => p.status !== "cancelled" && RP.inPostScope(p))
+      .sort((a, b) => (stamp(a) || 0) - (stamp(b) || 0));
+    const queue = RP.zernioQueue(list, now), ahead = list.filter((p) => upcoming(p, now));
+    const attention = list.filter((p) => RP.ATTENTION.includes(p.status));
+    const body = s.mode === "list" ? listView(list, ahead, attention, now)
+      : s.mode === "week" ? weekView(byDay(list), attention) : monthView(byDay(list), ahead, attention);
+    return controls() + overview(queue, list.filter(unconfirmed).length) + body;
+  };
 
   /* ---------- actions ---------- */
-  A["schedule-day"] = (el) => { s.day = el.dataset.v; RP.render({ keepScroll: true }); };
-  A["schedule-week"] = (el) => { s.anchor = addDays(monday(s.anchor), Number(el.dataset.d)); s.day = s.anchor; RP.render({ keepScroll: true }); };
-  A["schedule-today"] = () => { s.anchor = s.day = today(); RP.render({ keepScroll: true }); };
-  A["schedule-mode"] = (el) => { s.mode = el.dataset.v; RP.remember("schedule-mode", s.mode); RP.closeMenu(); RP.render(); };
-  A["schedule-filter"] = (el) => {
-    const accounts = [["all", "All accounts"], ...(data.accounts || []).map((a) => [a.slug, a.name])];
-    RP.openMenu(el, `<div class="menu-h">View</div>
-      ${[["week", "Week", "calendar"], ["list", "List", "list"]].map(([v, l, ic]) => `<button class="mi" role="menuitemradio" aria-checked="${s.mode === v}" data-act="schedule-mode" data-v="${v}">${icon(ic, "ic-s")}<span class="mi-l">${l}</span><span class="mi-r">${s.mode === v ? icon("check", "ic-s") : ""}</span></button>`).join("")}
-      <hr class="sep"><div class="menu-h">Account</div>
-      ${accounts.map(([v, l]) => `<button class="mi" role="menuitemradio" aria-checked="${state.scope === v}" data-act="scope" data-scope="${esc(v)}"><span>${v === "all" ? "" : UI.dot(v, false)}</span><span class="mi-l">${esc(l)}</span><span class="mi-r">${state.scope === v ? icon("check", "ic-s") : ""}</span></button>`).join("")}`, { align: "right" });
+  const render = (el) => {
+    const selector = el ? `[data-act="${el.dataset.act}"]${el.dataset.v ? `[data-v="${el.dataset.v}"]` : ""}${el.dataset.d ? `[data-d="${el.dataset.d}"]` : ""}` : "";
+    RP.render({ keepScroll: true });
+    const main = document.querySelector("#main");
+    const agenda = main.querySelector(".cal-agenda");
+    if (agenda) {
+      const top = main.querySelector("#ctl")?.getBoundingClientRect().bottom ?? main.getBoundingClientRect().top;
+      const offset = agenda.getBoundingClientRect().top - top;
+      if (offset < 0) main.scrollTop += offset - 12;
+    }
+    if (selector) document.querySelector(selector)?.focus({ preventScroll: true });
+  };
+  A["schedule-day"] = (el) => {
+    s.day = s.mode === "month" && s.day === el.dataset.v ? null : el.dataset.v;
+    render(el);
+  };
+  A["schedule-step"] = (el) => {
+    const n = Number(el.dataset.d);
+    if (s.mode === "week") s.anchor = addDays(monday(s.anchor), 7 * n);
+    else {
+      const d = fromKey(s.anchor);
+      s.anchor = RP.dayKey(new Date(d.getFullYear(), d.getMonth() + n, 1));
+    }
+    s.day = s.anchor;
+    render(el);
+  };
+  A["schedule-today"] = (el) => { s.anchor = s.day = today(); render(el); };
+  A["schedule-upcoming"] = () => { s.anchor = today(); s.day = null; render(); document.querySelector("#main").scrollTop = 0; };
+  A["schedule-jump"] = (el) => {
+    s.anchor = s.day = el.dataset.v;
+    s.mode = "month";
+    render(el);
+  };
+  A["schedule-mode"] = (el) => {
+    s.mode = el.dataset.v;
+    RP.remember("schedule-mode", s.mode);
+    if (s.mode === "week" && s.day) s.anchor = s.day;
+    if (s.mode === "month") { s.day = null; s.anchor = today(); }
+    render(el);
+    document.querySelector("#main").scrollTop = 0;
+  };
+  A["schedule-attention"] = () => {
+    s.mode = "list";
+    render();
+    const section = document.querySelector("#needs-attention");
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView({ block: "center" });
   };
 })();

@@ -48,9 +48,10 @@
   UI.seg = ({ key, options, value, act, attr = "v", cls = "", label = "" }) => `<div class="seg ${cls}" data-seg="${key}" role="tablist" aria-label="${esc(label)}">${options.map(([v, text, n]) =>
     `<button role="tab" aria-selected="${v === value}" data-act="${act}" data-${attr}="${esc(v)}">${text}${n != null && n !== "" ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</div>`;
   /* the custom select: a pop-up button and a menu of choices */
-  UI.select = ({ value, options, act, label = "", cls = "", align = "" }) => {
+  UI.select = ({ value, options, act, label = "", cls = "", align = "", glyph = "" }) => {
     const current = options.find((o) => String(o[0]) === String(value)) ?? options[0];
-    return `<button class="popbtn ${cls}" data-act="select-open" data-then="${act}" data-value="${esc(value)}" data-align="${align}" data-options="${esc(JSON.stringify(options))}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(label)}: ${esc(current?.[1] ?? "")}"><span class="ell">${esc(current?.[1] ?? "")}</span>${icon("updown", "ic-s")}</button>`;
+    const description = `${label}: ${current?.[1] ?? ""}`;
+    return `<button class="popbtn ${cls}" data-act="select-open" data-then="${act}" data-value="${esc(value)}" data-align="${align}" data-options="${esc(JSON.stringify(options))}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(description)}" ${glyph ? tip(description) : ""}>${glyph ? icon(glyph) : ""}<span class="ell">${esc(current?.[1] ?? "")}</span>${glyph ? "" : icon("updown", "ic-s")}</button>`;
   };
   UI.sheet = ({ title, body, foot = "", cls = "", label, head = "", lead = "" }) => `<div class="ov"><button class="ov-scrim" data-act="close" aria-label="Close" tabindex="-1"></button>
     <div class="sheet ${cls}" role="dialog" aria-modal="true" aria-label="${esc(label ?? title)}" tabindex="-1">
@@ -60,16 +61,33 @@
   /* ---------- content card: a poster and a title ---------- */
   UI.cardState = (item) => {
     const p = item.posts || {};
+    if (item.zernio) return UI.postGlyphFor(item.zernio, "p-state");
+    if (p.published) return UI.glyph("ok", "check", "p-state", p.published > 1 ? `Published ${p.published} times` : "Published");
     if (p.attention) return UI.glyph("bad", "exclaim", "p-state", "A post needs a look");
     if (p.planned) return UI.glyph("accent", "clock", "p-state", `${RP.plural(p.planned, "post")} planned`);
-    if (p.published) return UI.glyph("ok", "check", "p-state", `Published ${p.published > 1 ? `${p.published} times` : ""}`.trim());
     return "";
   };
   /* the render's state in words: fresh, older than the code it was made from, or none yet */
   UI.renderState = (item) => (!item.render ? "Not rendered" : item.render_stale ? "Render is older than the code" : "Rendered");
+  UI.likeButton = (item, draft, viewer = false) => {
+    if (!draft && !item.liked) return "";
+    const hint = item.liked ? "Remove like" : "Like to mark as approved";
+    return `<button type="button" class="ibtn like-btn" data-act="content-like" data-id="${esc(item.id)}" data-mark="${!item.liked}"
+      aria-pressed="${!!item.liked}" aria-label="Like: ${esc(UI.shortTitle(item.title))}" ${viewer ? 'aria-keyshortcuts="H"' : ""} ${tip(hint + (viewer ? "  H" : ""))}>${icon("heart")}</button>`;
+  };
+  UI.dislikeButton = (item) => {
+    const hint = item.disliked ? "Remove dislike" : "Mark as disliked";
+    return `<button type="button" class="ibtn dislike-btn" data-act="content-dislike" data-id="${esc(item.id)}" data-mark="${!item.disliked}"
+      aria-pressed="${!!item.disliked}" aria-label="Dislike: ${esc(UI.shortTitle(item.title))}" ${tip(hint)}>${icon("dislike")}</button>`;
+  };
+  const queueTime = (item) => {
+    const p = item.zernio;
+    if (!p) return "";
+    return Date.parse(p.scheduled_at) > Date.now() ? RP.stamp(p.scheduled_at) : RP.zernioLabel(p);
+  };
   UI.cardLabel = (item) => [item.title, UI.renderState(item).toLowerCase(),
     item.duration ? RP.dur(item.duration) : "", item.versions.length > 1 ? `${item.versions.length} versions` : "",
-    item.posts?.published ? "published" : "", item.posts?.planned ? "planned" : ""].filter(Boolean).join(". ");
+    item.posts?.published ? "published" : "", item.zernio ? `Zernio · ${queueTime(item)}` : item.posts?.planned ? "planned" : ""].filter(Boolean).join(". ");
   /* no render yet: the quiet placeholder, and the working tree's frame at 1 s on top once it is on screen */
   UI.placeholder = (item) => `<div class="p-empty">${icon(item.live ? "note" : "film", "ic-l")}<span>${esc(item.live ? "Not rendered" : "Brief")}</span></div>`;
   UI.card = (item) => {
@@ -83,13 +101,14 @@
         <div class="p-meta">${item.render_stale ? `<span class="p-cap p-stale" aria-hidden="true">${icon("refresh")}</span>` : ""}${item.views != null ? `<span class="p-cap" ${tip(`${Number(item.views).toLocaleString("en")} views across its posts`)}>${icon("play")}${RP.compact(item.views)}</span>` : caps ? `<span class="p-cap">${caps}</span>` : ""}${item.duration ? `<span class="p-cap p-dur">${RP.dur(item.duration)}</span>` : ""}</div>
       </div>
       <div class="card-t">${esc(UI.shortTitle(item.title))}</div>
+      ${item.zernio ? `<div class="card-queue t-foot t-num">${esc(queueTime(item))}</div>` : ""}
     </article>`;
   };
   UI.row = (item) => `<div class="lrow" tabindex="0" role="button" draggable="true" data-drag-path="${esc(item.drag_path)}" data-drag-label="${esc(item.title)}" data-act="open-item" data-id="${esc(item.id)}" aria-label="${esc(UI.cardLabel(item))}">
       ${UI.thumb(item.poster)}
       <div class="lrow-b"><div class="lrow-t ell">${esc(UI.shortTitle(item.title))}</div>
-        <div class="lrow-m">${UI.dot(item.account)}<span>${esc(UI.renderState(item))}</span>${item.duration ? `<span class="t-num">${RP.dur(item.duration)}</span>` : ""}${item.versions.length > 1 ? `<span class="row" style="gap:3px">${icon("stack", "ic-s")}${item.versions.length}</span>` : ""}</div></div>
-      ${UI.cardState(item).replace("p-state", "")}
+        <div class="lrow-m">${item.account === state.scope ? "" : UI.dot(item.account)}<span class="ell">${esc(queueTime(item) || UI.renderState(item))}</span>${item.duration ? `<span class="t-num">${RP.dur(item.duration)}</span>` : ""}${item.versions.length > 1 ? `<span class="row" style="gap:3px">${icon("stack", "ic-s")}${item.versions.length}</span>` : ""}</div></div>
+      ${UI.metric("views", item.views)}${UI.cardState(item).replace("p-state", "")}
     </div>`;
   /* Titles carry a long tail after a dash ("TYPE CLOCK — minimalist motion component"); a card shows the name. */
   UI.shortTitle = (title) => String(title || "").split(/\s+[—–-]\s+/)[0];
@@ -171,22 +190,25 @@
       <div class="pnums">${big("views", "views")}${big("likes", "likes")}${big("comments", "comments")}${known.map((n) => big(n, n)).join("")}</div>
       ${watch ? `<div class="pnums pnums-w">${watch}</div>` : ""}${traffic(a)}${why ? `<div class="pwhy t-foot">${esc(why)}</div>` : ""}
       <div class="pcard-f">${UI.spark(post.history)}<span class="t-foot grow">${s?.fetched_at ? `Updated ${esc(RP.ago(s.fetched_at))}` : "No numbers yet"}</span>
-        <button class="btn btn-sm" data-act="ask" data-text="${esc(update)}" ${tip("Copies the command for the agent")}>${icon("refresh", "ic-s")}Update</button></div>
+        ${RP.zernioCovers?.(post)
+          ? `<button class="btn btn-sm" data-act="zernio-sync" ${state.busy["zernio:sync"] ? "disabled" : ""} ${tip("Update the numbers from Zernio")}>${state.busy["zernio:sync"] ? '<i class="spin"></i>' : icon("refresh", "ic-s")}Update</button>`
+          : `<button class="btn btn-sm" data-act="ask" data-text="${esc(update)}" ${tip("Copies the command for the agent")}>${icon("refresh", "ic-s")}Update</button>`}</div>
     </div>`;
   };
 
   /* ---------- a post as a row ---------- */
   /* options: `when` shows the date and time, `lead` is the video thumb or the account face, `dest` drops the
      account dot where the account is already known (its own sheet) */
-  UI.postRow = (post, { actions = true, showTitle = true, when: showWhen = true, lead = "thumb", dest = "full" } = {}) => {
+  UI.postRow = (post, { actions = true, showTitle = true, when: showWhen = true, lead = "thumb", dest = "full", status = "" } = {}) => {
     const item = RP.item(post.content), when = RP.postWhen(post);
     const title = item ? UI.shortTitle(item.title) : post.content;
     const busy = state.busy[`post:${post.id}`];
-    const trail = !actions ? UI.postGlyph(post.status)
+    const glyph = UI.postGlyphFor ? UI.postGlyphFor(post) : UI.postGlyph(post.status);
+    const trail = !actions ? glyph
       : post.status === "planned" ? `<button class="btn btn-sm btn-tint" data-act="post-approve" data-post="${esc(post.id)}" ${busy ? "disabled" : ""} ${tip("Allow the agent to upload it")}>${busy ? '<i class="spin"></i>' : icon("check", "ic-s")}Approve</button><button class="ibtn" data-act="post-menu" data-post="${esc(post.id)}" aria-haspopup="menu" aria-label="More">${icon("more")}</button>`
-      : ["approved", "failed", "needs_login", "unknown"].includes(post.status) ? `${UI.postGlyph(post.status)}<button class="ibtn" data-act="post-menu" data-post="${esc(post.id)}" aria-haspopup="menu" aria-label="More">${icon("more")}</button>`
-      : post.url ? `${UI.postGlyph(post.status)}<a class="ibtn" href="${esc(post.url)}" target="_blank" rel="noopener" aria-label="Open the post" ${tip("Open the post")}>${icon("ext")}</a>`
-      : UI.postGlyph(post.status);
+      : ["approved", "failed", "needs_login", "unknown"].includes(post.status) ? `${glyph}<button class="ibtn" data-act="post-menu" data-post="${esc(post.id)}" aria-haspopup="menu" aria-label="More">${icon("more")}</button>`
+      : post.url ? `${glyph}<a class="ibtn" href="${esc(post.url)}" target="_blank" rel="noopener" aria-label="Open the post" ${tip("Open the post")}>${icon("ext")}</a>`
+      : glyph;
     const where = dest === "plat" ? `${UI.plat(post.platform)}<span class="ell">${esc(UI.handle(post.handle))}</span>` : UI.dest(post);
     const head = lead === "avatar" ? esc(RP.face(post.account).name) : esc(title);
     return `<div class="lrow prow" ${item ? `role="button" tabindex="0" data-act="open-item" data-id="${esc(item.id)}" data-tab="posts" draggable="true" data-drag-path="${esc(item.drag_path)}" data-drag-label="${esc(title)}"` : ""}>
@@ -194,7 +216,7 @@
       <div class="lrow-b">${showTitle ? `<div class="lrow-t ell">${head}</div>` : ""}
         <div class="lrow-m">${where}${when && showWhen ? `<span class="t-num nowrap">${esc(RP.stamp(when))}</span>` : ""}${post.status === "published" ? UI.metric("views", post.stats?.views) : ""}</div>
         ${post.error && RP.ATTENTION.includes(post.status) ? `<div class="prow-e ell" ${tip(post.error)}>${esc(post.error)}</div>` : ""}</div>
-      <div class="prow-x">${trail}</div>
+      <div class="prow-x">${status ? `<span class="cal-status t-foot" aria-hidden="true">${esc(status)}</span>` : ""}${trail}</div>
     </div>`;
   };
 

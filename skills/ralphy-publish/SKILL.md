@@ -66,6 +66,9 @@ A designed cover (a frame plus a title) is fine too; keep it 9:16 and keep text 
 which is what profile grids show. `cover.jpg` does not make the render stale. `run` sets it on
 Instagram (Cover photo), TikTok (Edit cover, Upload cover) and YouTube (thumbnail, where the channel
 has custom Shorts thumbnails); a platform that cannot take it uses a frame and the run prints a `note:`.
+In the panel, use the video's **Posts → Cover** to upload an image or copy its path for the agent.
+The image also becomes the Content card's poster. Publishing an Instagram Reel with Zernio uses the saved
+cover when available, otherwise it selects a frame from within the render.
 
 ## Caption
 
@@ -102,7 +105,9 @@ ralphy post run <post-id>                  # or: ralphy post run --due
 `--at` only records the time. `ralphy post timer on` (macOS) installs a LaunchAgent that runs
 `ralphy post run --due` every 10 minutes, so approved posts go out at their time while the Mac is on;
 `ralphy post timer status` shows it and its log, `off` removes it. Each due post opens its profile's
-Chrome window for the upload. For "N videos, two a day": plan each video with its own `--at` (for
+Chrome window for the upload. A post that ends `needs_login`, `failed` or `unknown` shows a macOS
+notification. Once a profile reads signed out, its later due posts stay `approved` and wait (skipped,
+no Chrome); they go out on the first run after `ralphy account login`. For "N videos, two a day": plan each video with its own `--at` (for
 example 13:00 and 19:00 in the owner's zone), show the list, approve after the go, turn the timer on.
 
 ## States
@@ -114,7 +119,7 @@ example 13:00 and 19:00 in the owner's zone), show the list, approve after the g
 | `uploading` | in progress | wait, then `ralphy post list` |
 | `published` | confirmed, `url` set | give the owner the link |
 | `unknown` | stopped after the irreversible click; the post may exist | `ralphy account open` and look. Tell the owner what you see; plan again with `--again` only if it is not there and they say so |
-| `needs_login` | the session expired | `ralphy account login`, the owner signs in, then `run` again |
+| `needs_login` | the session expired (a Chrome update can sign every profile out at once) | `ralphy account login`, the owner signs in, then `ralphy post run <post-id>` again |
 | `failed` | stopped before posting (`error` says why) | fix the cause, `run` again |
 | `cancelled` | dropped | nothing |
 

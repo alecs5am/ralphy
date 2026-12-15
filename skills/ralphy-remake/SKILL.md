@@ -47,8 +47,8 @@ ralphy content restore <id> vN                         # go back; the current st
 
 Rules that cost the owner earlier rounds:
 
-- New text keeps the old text's length and rhythm. A longer line breaks the timing; cut words, do
-  not stretch shots. Russian runs longer than English: check every line fits.
+- New words (voiceover, cards, the hook line) go through `ralphy-script`: the same job and length
+  per beat, unslopped and linted. A longer line breaks the timing; cut words, do not stretch shots.
 - Style the text to the format. No default "AI type kit" (Cormorant or Playfair italic, gold
   hairline rules, gold letter-spaced small caps, em-dash attributions, words fading up one by one,
   Inter with a glow). Details and font coverage: `references/text-and-cta.md`.

@@ -61,8 +61,9 @@ class Panel:
             payload = None
             send = dict(headers or {})
             if body is not None:
-                payload = json.dumps(body).encode()
-                send.setdefault("Content-Type", "application/json")
+                payload = body if isinstance(body, bytes) else json.dumps(body).encode()
+                if not isinstance(body, bytes):
+                    send.setdefault("Content-Type", "application/json")
             conn.request(method, path, body=payload, headers=send)
             resp = conn.getresponse()
             data = resp.read() if method != "HEAD" else b""

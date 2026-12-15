@@ -62,7 +62,22 @@ def clear_state(pid: int) -> None:
             state_path().unlink()
 
 
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)  # Windows has no SIGKILL; its SIGTERM is TerminateProcess
+
+
 def alive(pid: int) -> bool:
+    if sys.platform == "win32":  # os.kill(pid, 0) sends CTRL_C_EVENT on Windows: ask the process table instead
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -157,7 +172,7 @@ def _wait(child: subprocess.Popen, launch_id: str) -> dict:
         child.kill()
     if state and state.get("launch_id") == launch_id and alive(state["pid"]):
         with contextlib.suppress(OSError):
-            os.kill(state["pid"], signal.SIGKILL)
+            os.kill(state["pid"], KILL)
     seen = f"\nstate: {json.dumps(state)}\nhealth: {json.dumps(found)}"
     raise RalphyError("E_PANEL_START",
                       f"The panel did not answer within {START_TIMEOUT:.0f} s:\n{_tail(log_path())}{seen}",
@@ -215,7 +230,7 @@ def stop() -> dict:
         time.sleep(0.05)
     if alive(pid):
         with contextlib.suppress(OSError):
-            os.kill(pid, signal.SIGKILL)
+            os.kill(pid, KILL)
         _reap(pid)
     clear_state(pid)
     return {"stopped": True, "pid": pid, "url": url}
@@ -223,5 +238,5 @@ def stop() -> dict:
 
 def _reap(pid: int) -> None:
     """Collect our own exited child so it does not linger as a zombie that `alive` would still see."""
-    with contextlib.suppress(ChildProcessError, OSError):
+    with contextlib.suppress(ChildProcessError, OSError, AttributeError):  # no WNOHANG on Windows
         os.waitpid(pid, os.WNOHANG)
