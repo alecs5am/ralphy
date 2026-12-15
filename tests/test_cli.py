@@ -155,15 +155,22 @@ def test_content_list_and_show_shapes(run, ralphy_env):
     assert [c["id"] for c in listing["content"]] == ["ui-effects/001-type-charge", "inbox/001-idea"]
     first = listing["content"][0]
     assert set(first) == {"id", "account", "number", "slug", "title", "path", "render", "render_stale",
-                          "rendered_at", "versions", "created_at"}
+                          "rendered_at", "versions", "created_at", "liked", "liked_ms", "disliked", "disliked_ms"}
+    assert first["liked"] is False and first["liked_ms"] is None
+    assert first["disliked"] is False and first["disliked_ms"] is None
     assert first["versions"] == ["v1"] and first["number"] == 1
     assert first["render"] is None and first["render_stale"] is False and first["rendered_at"] is None
     only = run("--json", "content", "list", "--account", "inbox").json["content"]
     assert [c["id"] for c in only] == ["inbox/001-idea"]
 
+    marker = home / "ui-effects" / "videos" / "001-type-charge" / model.LIKED_FILE
+    marker.touch()
     shown = run("--json", "content", "show", "ui-effects/001-type-charge").json["content"]
     assert set(shown) == {"id", "account", "number", "slug", "title", "path", "meta", "body", "render",
-                          "render_stale", "rendered_at", "versions", "media", "posts", "latest_stats"}
+                          "render_stale", "rendered_at", "versions", "media", "posts", "latest_stats",
+                          "liked", "liked_ms", "disliked", "disliked_ms"}
+    assert shown["liked"] is True and shown["liked_ms"] == marker.stat().st_mtime_ns // 1_000_000
+    assert shown["disliked"] is False and shown["disliked_ms"] is None
     assert shown["meta"]["refs"] == ["https://example.com/a"]
     assert shown["versions"][0]["name"] == "v1" and shown["versions"][0]["note"] == "first"
     assert set(shown["versions"][0]) == {"name", "path", "note", "saved_at"}
