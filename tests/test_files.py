@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import fcntl
 import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
 
 import pytest
 
-from ralphy import files
+from ralphy import _flock, files
 from ralphy.errors import RalphyError
 
 
@@ -123,14 +122,14 @@ def test_csv_lock_is_exclusive(tmp_path):
     with files.locked(path):
         fd = os.open(f"{path}.lock", os.O_RDWR)
         try:
-            with pytest.raises(BlockingIOError):
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with pytest.raises(PermissionError if _flock.WINDOWS else BlockingIOError):
+                _flock.lock(fd, blocking=False)
         finally:
             os.close(fd)
     fd = os.open(f"{path}.lock", os.O_RDWR)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        _flock.lock(fd, blocking=False)
+        _flock.unlock(fd)
     finally:
         os.close(fd)
 

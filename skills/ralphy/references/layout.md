@@ -6,6 +6,7 @@ Plain files are the state. Names are lowercase kebab-case.
 
 ```
 ~/ralphy/
+  projects.json                   account formats, series, episode selections and ordered asset links
   <account>/                      an Account, e.g. ui-effects
     account.md                    YAML frontmatter + markdown body (persona, style lock, rules)
     posts.csv                     one row per post
@@ -17,15 +18,73 @@ Plain files are the state. Names are lowercase kebab-case.
                                   own paths (compositions/, assets/, params.js, vendor/)
       render.mp4                  the one working render of the working tree
       cover.jpg                   the post cover (9:16 still); never makes the render stale
+      script.md                   the words per beat: In, Out, Job, Ref, VO, On screen (ralphy-script)
       versions/v1/ v2/ ...        code snapshots: no *.mp4, media/, versions/, render.mp4 or notes.md
       media/                      generated and source media, append-only
       notes.md                    YAML frontmatter + body
+      .disliked                   present when the owner marks the video as disliked in the panel
     refs/<ref-slug>/              a pulled reference: source.mp4, source.json, frames/,
                                   cuts.json, beats.json, transcript.json, breakdown.md
+    refs/review.json              the owner's review from the panel's References page: per ref slug a
+                                  status (pick | skip), a rubric, comments and agent-set tags; `deleted`
+                                  maps the refs the owner deleted there to their source URL
   inbox/                          the same shape without account.md: Content not assigned yet
 ```
 
+Before planning or picking a reference, read `refs/review.json`: picked refs are what the owner wants made, the
+comments say what to take from them, skipped refs are out. Set `tags` (what kind of reference it is) with the
+panel's writer, `ralphy.panel.refs.update(home, account, slug, {"tags": [...]})`, so a running panel stays the
+only other writer of that file. A ref deleted in the panel is erased; do not pull a URL listed under `deleted`
+again.
+
 `ralphy content path <id>` prints a Content folder; the account folder is two levels up.
+
+## Formats, series and assets
+
+Run `ralphy series list --account ui-effects --json` before organizing a series. Omit
+`--account` to see all accounts, including the inbox. The result includes `formats`, `series`
+and the full IDs of active `unassigned` videos. Use `ralphy series show ui-effects KEY --json`
+with a listed `key` to inspect the episodes and assets. The panel discovers files inside each
+episode. A pinned item has a zero-based `pin` position. Check `truncated` before assuming a
+file is absent from a large collection.
+
+The **3D models** view (`ralphy series show ui-effects models --json`) collects models
+in the active account's video folders, its series pins, linked folders and episode
+artifacts. Pin a shared file or a folder of models once.
+The panel opens GLB and glTF directly. Blender runs locally on demand to preview a saved
+pose for BLEND, FBX, OBJ, STL, PLY, Alembic and USD files. Use **Camera** for the saved
+scene view when available. Previews use glTF materials and studio lighting. Pin the
+finished render alongside the source to show the intended look.
+
+Use `ralphy series change --json` to edit the same index as the panel. Pipe **one** JSON
+object per call. Reuse an existing format or series when possible. For a new campaign,
+the following examples use the previous call's `project.id` in place of each placeholder.
+
+```sh
+echo '{"action":"create-format","account":"ui-effects","name":"Campaigns"}' | ralphy series change --json
+echo '{"action":"create","account":"ui-effects","name":"Winter","format_id":"FORMAT_ID"}' | ralphy series change --json
+ralphy content new ui-effects "Winter opening" --series SERIES_ID --json
+echo '{"action":"add","id":"SERIES_ID","items":[{"path":"winter/lookbook.html","label":"Lookbook"},{"path":"winter/scene.blend"},{"path":"https://example.org/winter"}]}' | ralphy series change --json
+```
+
+Use the saved series `id` for new episodes so a rename preserves membership. A series with
+`id: null` comes from an existing notes tag. To save that group, use `create` with its
+`account`, `name` and exact `format` tag. The separate `format_id` selects the parent format.
+
+- Use `edit` or `edit-format` with the saved `id` and the fields to change, such as `name`
+  or `description`. To set manual membership, `edit` accepts `videos` and `excluded` arrays
+  of folder names like `001-winter-opening`. Each supplied array replaces its previous value.
+- Use `add` for shared files, folders or HTTP(S) links. Local paths are relative to
+  `RALPHY_HOME` and must exist when added. Use `label`, `move` or `remove` with the series
+  `id` and item `path`. Supply `label` for a new display name or `index` for a new position.
+  Removing a link leaves the original file in place.
+- For an extra file belonging to a single episode, add its home-relative path to the
+  `artifacts` list in that episode's `notes.md`. Keep existing entries and check the result
+  with `series show`.
+
+Use `move-video` with the destination series `id`, `account` and full video `folder` to
+move one episode between series of the same account. This leaves shared pins and files
+where they are. A pinned item can also carry a `cover` image path relative to the library.
 
 ## account.md
 
@@ -57,6 +116,8 @@ Add a platform by editing the `platforms:` list; keep the YAML valid and check i
 ---
 title: Type Charge
 account: ui-effects                   # null in inbox
+series: "0123456789abcdef"            # optional saved series ID in this account
+artifacts: [winter/pitch.pdf]         # optional extra paths relative to RALPHY_HOME
 refs: [refs/type-charge-original]     # paths under the account folder, or URLs
 caption: ""                           # optional default caption
 created_at: 2026-11-17T12:00:00Z

@@ -166,3 +166,12 @@ def test_a_live_player_hears_its_mute_again_once_ready():
     static = Path(__file__).resolve().parents[1] / "ralphy" / "panel" / "static" / "js"
     viewer = (static / "viewer.js").read_text(encoding="utf-8")
     assert 'addEventListener("ready", () => { el.muted = silenced(el);' in viewer
+
+
+def test_loop_is_set_again_on_every_time_update():
+    """A live player can learn its duration without a ready event; compare then left the live side unlooped."""
+    static = Path(__file__).resolve().parents[1] / "ralphy" / "panel" / "static" / "js"
+    viewer = (static / "viewer.js").read_text(encoding="utf-8")
+    assert "const time = () => { applyLoop();" in viewer
+    assert "state.loops[vw()?.id] !== false" in viewer  # on by default; only an off is remembered, per video
+    assert 'r: "viewer-loop"' in (static / "main.js").read_text(encoding="utf-8")

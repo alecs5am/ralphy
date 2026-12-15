@@ -1,42 +1,81 @@
-/* Ralphy panel: the shell (two sections as the title), rendering, routing, events, keyboard, bootstrap. */
+/* Ralphy panel: the shell, rendering, routing, events, keyboard, bootstrap. */
 (function () {
   "use strict";
   const RP = window.RP, { esc, icon } = RP, state = RP.state, data = RP.data, UI = RP.ui, V = RP.views, A = RP.actions;
   const $ = (s) => document.querySelector(s);
   const tip = UI.tip;
-  const section = () => (state.route.tab === "schedule" ? "accounts" : state.route.tab === "trends" ? "content" : state.route.tab);
+  const sections = [["content", "Content"], ["series", "Series"], ["accounts", "Accounts"], ["schedule", "Calendar"]];
+  const discover = [["refs", "References", "bookmark"], ["trends", "Trends", "trend"]];
+  const section = () => discover.some(([key]) => key === state.route.tab) ? "content" : state.route.tab;
 
   /* ---------- title bar ---------- */
   V.header = () => {
-    if (state.searchOpen) {
-      return `<div class="search" role="search">${icon("search")}<input id="q" type="text" inputmode="search" placeholder="Search" value="${esc(state.query)}" aria-label="Search" data-on="query" autocomplete="off" spellcheck="false">
-        ${state.query ? `<button class="ibtn ibtn-xs" data-act="search-clear" aria-label="Clear">${icon("x", "ic-s")}</button>` : ""}</div>
-        <button class="btn btn-plain" data-act="search-close">Done</button>`;
-    }
-    const lead = state.route.tab === "trends"
-      ? `<button class="ibtn hd-back" data-act="tab" data-tab="content" aria-label="Back to Content" ${tip("Content")}>${icon("left")}</button><h1 class="bar-title">Trends</h1>`
-      : `<nav class="tabs" role="tablist" aria-label="Sections">${[["content", "Content"], ["accounts", "Accounts"]].map(([id, label]) => `<button role="tab" aria-selected="${section() === id}" data-act="tab" data-tab="${id}">${label}</button>`).join("")}</nav>`;
-    return `${lead}<div class="hd-actions">
-        ${state.route.tab === "content" ? `<button class="ibtn" data-act="tab" data-tab="trends" aria-label="Trends" ${tip("Trends")}>${icon("trend")}</button>` : ""}
-        <button class="ibtn" data-act="search-open" aria-label="Search" ${state.query ? 'aria-pressed="true"' : ""} ${tip("Search  /")}>${icon("search")}</button>
-        <button class="ibtn" data-act="more-menu" aria-label="More" aria-haspopup="menu">${icon("more")}</button>
-      </div>`;
+    const tab = state.route.tab, sub = discover.find(([key]) => key === tab);
+    const search = `<div class="search" role="search">${icon("search")}<input id="q" type="text" inputmode="search" placeholder="Search" value="${esc(state.query)}" aria-label="Search" data-on="query" autocomplete="off" spellcheck="false">
+      <button class="ibtn ibtn-xs" data-act="search-clear" aria-label="Clear">${icon("x", "ic-s")}</button></div>
+      <button class="btn btn-plain search-done" data-act="search-close">Done</button>`;
+    const nav = sub
+      ? `<button class="ibtn hd-back" data-act="tab" data-tab="content" aria-label="Back to Content" ${tip("Content")}>${icon("left")}</button><h1 class="bar-title">${sub[1]}</h1>`
+      : `<nav class="tabs" role="tablist" aria-label="Sections">${sections.map(([key, name]) =>
+        `<button role="tab" aria-selected="${tab === key}" data-act="tab" data-tab="${key}">${name}</button>`).join("")}</nav>`;
+    const scope = tab === "content" && data.accounts ? `<div class="hd-scope">
+      ${UI.accountChoice()}${UI.platformChoice()}${UI.platformMenu()}
+    </div>` : "";
+    const shortcuts = tab === "content" ? discover.map(([key, name, glyph]) =>
+      `<button class="ibtn hd-shortcut" data-act="tab" data-tab="${key}" aria-label="${name}" ${tip(name)}>${icon(glyph)}</button>`).join("") : "";
+    return `${nav}${scope}<div class="hd-actions">
+      ${state.searchOpen ? search : `${tab === "content" ? UI.syncButton() : ""}${shortcuts}
+        ${tab !== "schedule" ? `<button class="ibtn search-open" data-act="search-open" aria-label="Search" ${state.query ? 'aria-pressed="true"' : ""} ${tip("Search  /")}>${icon("search")}</button>` : ""}
+        <button class="ibtn" data-act="more-menu" aria-label="More" aria-haspopup="menu">${icon("more")}</button>`}
+    </div>`;
   };
-  V.main = () => ({ content: V.content, accounts: V.accounts, schedule: V.schedule, trends: V.trends }[state.route.tab] ?? V.content)();
+  V.main = () => ({ content: V.content, series: V.series, accounts: V.accounts, schedule: V.schedule, trends: V.trends, refs: V.refs }[state.route.tab] ?? V.content)();
 
   /* ---------- render ---------- */
-  let lastTab = null;
+  let lastTab = null, clockTimer, refreshTimer;
+  /* A file change isn't guaranteed at delivery time. Recalculate the visible queue
+     at its next deadline or at local midnight, without a network request. */
+  const updateClock = () => {
+    clearTimeout(clockTimer);
+    if (!data.accounts || !["content", "accounts", "schedule"].includes(state.route.tab) || state.route.view) return;
+    const now = new Date(), midnight = new Date(now);
+    midnight.setHours(24, 0, 0, 0);
+    let due = +midnight;
+    for (const post of RP.allPosts()) {
+      if (!RP.UPCOMING.includes(post.status)) continue;
+      const time = Date.parse(post.scheduled_at);
+      if (time > now && time < due) due = time;
+    }
+    const refresh = () => {
+      if (RP.menuAnchor || RP.dragging) { clockTimer = setTimeout(refresh, 1000); return; }
+      if (!state.schedule.day && state.schedule.anchor === RP.dayKey(now)) state.schedule.anchor = RP.dayKey(new Date());
+      RP.repaint();
+    };
+    clockTimer = setTimeout(refresh, due - now + 50);
+  };
   RP.render = ({ keepScroll = false } = {}) => {
+    clearTimeout(refreshTimer);
+    RP.hideTip();
     const main = $("#main"), sameTab = lastTab === state.route.tab, top = main.scrollTop;
-    if (!state.searchOpen || !$("#q")) $("#hd").innerHTML = V.header();
+    const header = $("#hd");
+    if (main.contains(RP.menuAnchor) || header.contains(RP.menuAnchor)) RP.closeMenu();
+    if (!state.searchOpen || document.activeElement !== $("#q") || !sameTab) header.innerHTML = V.header();
     main.innerHTML = V.main();
     main.scrollTop = keepScroll || sameTab ? top : 0;
     lastTab = state.route.tab;
     stuck();
     RP.renderOverlay();
     RP.mountLive?.();
+    updateClock();
   };
   RP.repaint = () => { RP.render({ keepScroll: true }); };
+  /* File updates and the initial Zernio response can arrive while a menu is open.
+     Keep its anchor alive until the user finishes choosing. */
+  RP.refreshWhenIdle = () => {
+    clearTimeout(refreshTimer);
+    if (RP.menuAnchor || RP.dragging) refreshTimer = setTimeout(RP.refreshWhenIdle, 400);
+    else RP.repaint();
+  };
   const stuck = () => $("#ctl")?.classList.toggle("is-stuck", $("#main").scrollTop > 2);
 
   /* ---------- sheets ---------- */
@@ -60,19 +99,35 @@
   RP.onRoute = () => {
     const route = RP.parse(location.hash);
     state.route = route;
+    RP.seriesRoute?.(route);
+    if (route.tab === "schedule") {
+      state.searchOpen = false;
+      if (data.accounts) state.scope = RP.account(route.account) ? route.account : "all";
+    }
     if (route.view) { state.overlay = null; RP.closeMenu(); RP.render({ keepScroll: true }); RP.showViewer(route.view); return; }
-    if (state.viewer) { state.viewer = null; $("#viewer-root").innerHTML = ""; document.querySelectorAll("#main, #hd").forEach((el) => { el.inert = false; }); }
+    if (state.viewer) { state.viewer = null; $("#viewer-root").innerHTML = ""; document.getElementById("workspace").inert = false; }
     if (route.tab === "accounts" && route.account) state.overlay = { type: "account", slug: route.account };
     else if (state.overlay?.type === "account") state.overlay = null;
     if (route.tab !== "trends" && state.overlay?.type === "trend") state.overlay = null;
     RP.closeMenu();
     RP.render();
     if (route.tab === "trends") RP.ensureTrends();
+    if (route.tab === "refs") RP.ensureRefs?.().then(() => RP.refsRoute?.(state.route));
+    else RP.refsRoute?.(route);
   };
   window.addEventListener("hashchange", RP.onRoute);
 
   /* ---------- shared actions ---------- */
-  A["tab"] = (el) => { RP.closeMenu(); state.searchOpen = false; RP.go({ tab: el.dataset.tab }); };
+  A["tab"] = (el) => {
+    RP.closeMenu(); state.searchOpen = false;
+    const tab = el.dataset.tab;
+    if (tab === "series") {
+      state.query = "";
+      const current = RP.account(state.scope);
+      return RP.go({ tab, account: (current && !current.archived) || (state.scope === "inbox" && data.inbox?.videos) ? state.scope : null });
+    }
+    RP.go({ tab, account: tab === "schedule" ? state.scope : null });
+  };
   A["copy"] = (el) => RP.copy(el.dataset.text, el.dataset.toast || "Copied");
   A["ask"] = (el, e) => { e?.stopPropagation(); RP.closeMenu(); RP.ask(el.dataset.text); };
   A["close"] = () => RP.closeOverlay();
@@ -81,11 +136,21 @@
   A["search-clear"] = () => { state.query = ""; state.searchOpen = false; RP.render(); };
   RP.inputs["query"] = (el) => { state.query = el.value; $("#main").innerHTML = V.main(); RP.mountLive?.(); };
   A["more-menu"] = (el) => {
-    RP.openMenu(el, `${section() === "content" && state.route.tab !== "trends" ? `<button class="mi" data-act="tab" data-tab="trends">${icon("trend", "ic-s")}<span class="mi-l">Trends</span></button>` : ""}
+    RP.openMenu(el, `${section() === "content" && state.route.tab !== "refs" ? `<button class="mi" data-act="tab" data-tab="refs">${icon("bookmark", "ic-s")}<span class="mi-l">References</span></button>` : ""}${section() === "content" && state.route.tab !== "trends" ? `<button class="mi" data-act="tab" data-tab="trends">${icon("trend", "ic-s")}<span class="mi-l">Trends</span></button>` : ""}
+      ${state.route.tab === "content" || state.route.tab === "series" ? `<button class="mi" data-act="library-video">${icon("film", "ic-s")}<span class="mi-l">New video</span></button><button class="mi" data-act="account-new">${icon("plus", "ic-s")}<span class="mi-l">New account</span></button>` : ""}
       <button class="mi" data-act="copy" data-text="${esc(data.home)}" data-toast="Folder path copied">${icon("folder", "ic-s")}<span class="mi-l">Copy folder path</span></button>
       <button class="mi" data-act="reload">${icon("refresh", "ic-s")}<span class="mi-l">Reload</span></button>`, { align: "right" });
   };
-  A["reload"] = async () => { RP.closeMenu(); data.details = {}; data.niches = {}; data.trends = null; delete data.errors.trends; await Promise.all([RP.loadContent(), RP.loadAccounts()]); RP.render({ keepScroll: true }); if (state.route.tab === "trends") RP.ensureTrends(); RP.toast("Up to date"); };
+  A["reload"] = async () => {
+    RP.closeMenu(); data.details = {}; data.niches = {}; data.trends = null; delete data.errors.trends;
+    await Promise.all([RP.loadContent(), RP.loadAccounts(), RP.loadZernio?.(true), state.route.tab === "refs" && RP.loadRefs?.()]);
+    RP.seriesChanged?.();
+    RP.render({ keepScroll: true });
+    if (state.route.tab === "trends") RP.ensureTrends();
+    const error = data.errors.accounts || data.errors.content || data.errors.zernio;
+    if (error) RP.toast(error.message, "exclaim", "is-bad");
+    else RP.toast("Up to date");
+  };
   /* the custom select: the menu calls the handler with the picked value */
   A["select-open"] = (el) => {
     const options = JSON.parse(el.dataset.options), value = el.dataset.value;
@@ -110,9 +175,16 @@
 
   const typing = (e) => e.target.closest?.("input, textarea, [contenteditable]") && e.target.type !== "range";
   document.addEventListener("keydown", (e) => {
+    if (document.querySelector("dialog[open]")) return;
+    if (RP.refsKey?.(e)) return;  // the References stage, when open, takes its keys first
     const menu = $("#menus .menu");
     if (e.key === "Escape") {
-      if (menu) { RP.closeMenu(); return; }
+      if (menu) {
+        const anchor = RP.menuAnchor;
+        RP.closeMenu();
+        anchor?.focus({ preventScroll: true });
+        return;
+      }
       if (state.overlay) { RP.closeOverlay(); return; }
       if (state.viewer) { RP.closeViewer(); return; }
       if (state.searchOpen) { A["search-close"](); return; }
@@ -133,7 +205,12 @@
     if ((e.key === "Enter" || e.key === " ") && document.activeElement?.matches?.('[role="button"][data-act]')) { e.preventDefault(); document.activeElement.click(); return; }
     if (state.viewer) {
       const k = e.key.toLowerCase();
-      const map = { " ": "viewer-play", k: "viewer-play", m: "viewer-mute", f: "viewer-full", c: "viewer-compare" };
+      if (k === "h" || e.code === "KeyH") {
+        if (!e.repeat) $("#v-top .like-btn")?.click();
+        e.preventDefault();
+        return;
+      }
+      const map = { " ": "viewer-play", k: "viewer-play", m: "viewer-mute", r: "viewer-loop", f: "viewer-full", c: "viewer-compare" };
       if (map[k] && !(k === " " && e.target.closest("button"))) { A[map[k]](); e.preventDefault(); return; }
       if (k === "arrowleft" || k === "arrowright") { if (e.target.type === "range") return; A["viewer-step"]({ dataset: { d: k === "arrowleft" ? "-1" : "1" } }); e.preventDefault(); return; }
       if (k === "j" || k === "l") { RP.viewerSeekBy(k === "j" ? -2 : 2); return; }
@@ -141,9 +218,11 @@
       return;
     }
     if (state.overlay) return;
-    if (e.key === "/") { A["search-open"](); e.preventDefault(); return; }
+    if (e.key === "/" && state.route.tab !== "schedule") { A["search-open"](); e.preventDefault(); return; }
     if (e.key === "1") { RP.go({ tab: "content" }); return; }
     if (e.key === "2") { RP.go({ tab: "accounts" }); return; }
+    if (e.key === "3") { RP.go({ tab: "schedule", account: state.scope }); return; }
+    if (e.key === "4") { A.tab({ dataset: { tab: "series" } }); return; }
     if (state.route.tab === "content" && ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key)) moveFocus(e);
   });
   /* arrows move between cards by their place on screen */
@@ -171,5 +250,6 @@
     await Promise.all([RP.loadContent(), RP.loadAccounts()]);
     RP.onRoute();
     RP.listen();
+    RP.loadZernio?.().then(RP.refreshWhenIdle);  // a network call: the panel does not wait for it
   })();
 })();

@@ -37,13 +37,13 @@
 
   RP.openViewer = (id, opts = {}) => {
     const fromContent = state.route.tab === "content";
-    state.viewer = { id, list: fromContent ? RP.visibleItems().map((i) => i.id) : [id], on: null, compare: null, tab: opts.tab || "notes", back: location.hash };
+    state.viewer = { id, list: fromContent ? RP.visibleItems().map((i) => i.id) : RP.seriesVideos?.() || [id], on: null, compare: null, tab: opts.tab || "notes", back: location.hash };
     RP.go({ view: id });
   };
   RP.closeViewer = () => {
     const id = vw()?.id, back = vw()?.back; stopMedia(); state.viewer = null;
     $("#viewer-root").innerHTML = "";
-    document.querySelectorAll("#main, #hd").forEach((el) => { el.inert = false; });
+    document.getElementById("workspace").inert = false;
     if (location.hash.startsWith("#/view/")) history.replaceState(null, "", back && !back.startsWith("#/view/") ? back : "#/content");
     RP.onRoute();
     if (id) requestAnimationFrame(() => { const card = document.querySelector(`[data-act="open-item"][data-id="${CSS.escape(id)}"]`); card?.focus({ preventScroll: true }); card?.scrollIntoView({ block: "nearest" }); });
@@ -61,7 +61,7 @@
   /* ---------- build ---------- */
   function build() {
     const d = detail(), v = vw(), i = v.list.indexOf(v.id);
-    document.querySelectorAll("#main, #hd").forEach((el) => { el.inert = true; });
+    document.getElementById("workspace").inert = true;
     $("#viewer-root").innerHTML = `<section class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="${esc(d.title)}">
       <div class="v-stage">
         ${d.poster ? `<img class="v-ambient" src="${esc(d.poster)}" alt="">` : ""}
@@ -84,6 +84,7 @@
     const v = vw(), i = v.list.indexOf(v.id), el = $("#v-top"); if (!el) return;
     el.innerHTML = `<button class="ibtn" data-act="viewer-close" aria-label="Back to Content" ${tip("Back  Esc")}>${icon("left")}</button>
       <span class="v-pos grow">${v.list.length > 1 && i >= 0 ? `${i + 1} of ${v.list.length}` : ""}</span>
+      ${UI.likeButton(detail(), RP.viewerDraft(v.id), true)}${UI.dislikeButton(detail())}
       ${canCompare() ? `<button class="ibtn" data-act="viewer-compare" aria-pressed="${!!v.compare}" aria-label="Compare" ${tip("Compare  C")}>${icon("compare")}</button>` : ""}
       <button class="ibtn" data-act="viewer-menu" aria-haspopup="menu" aria-label="More">${icon("more")}</button>`;
   }
@@ -133,12 +134,12 @@
     screens = [...frame.querySelectorAll(".v-media")];
     screens.forEach((el) => wire(el));
     if (!screens.length) { $("#v-transport").innerHTML = ""; return; }
-    applyMute(); paintTransport();
+    applyMute(); applyLoop(); paintTransport();
     if (autoplay && !v.compare && !reduced()) ready(screens[0], () => { const p = screens[0]?.play?.(); p?.catch?.(() => {}); });
   }
   function wire(el) {
     const scr = el.closest(".v-screen"), s = vw().compare ? null : screenOf();
-    const time = () => { sync(el); paintTime(); };
+    const time = () => { applyLoop(); sync(el); paintTime(); };
     el.addEventListener("loadedmetadata", time);
     /* a live player drops a mute sent before its runtime loads, so say it again once it is ready */
     el.addEventListener("ready", () => { el.muted = silenced(el); time(); });
@@ -180,6 +181,18 @@
   function seekAll(t) { for (const el of screens) { const d = durOf(el); try { el.currentTime = d ? Math.min(t, Math.max(0, d - 0.04)) : t; } catch {} } paintTime(); }
   const silenced = (el) => { const c = vw().compare; return state.muted === true || (c ? el.closest(".v-side")?.dataset.side !== c.heard : false); };
   function applyMute() { screens.forEach((el) => { el.muted = silenced(el); }); }
+  /* loop: each element loops on its own, so the seam (last frame into the first) plays as it will on a feed.
+     In compare only the clock loops, plus a side of the same length; a shorter side holds its last frame and
+     sync() starts it again when the clock wraps. A live player learns its duration late and not always with
+     a ready event, so this runs on every time update and writes only a change. */
+  const looping = () => state.loops[vw()?.id] !== false;
+  function applyLoop() {
+    const m = master(), dm = durOf(m), on = looping();
+    for (const el of screens) {
+      const want = on && (el === m || Math.abs(durOf(el) - dm) < 0.1);
+      if (el.loop !== want) el.loop = want;
+    }
+  }
   function paintTransport() {
     const el = $("#v-transport"); if (!el) return;
     const muted = state.muted === true, c = vw().compare;
@@ -190,6 +203,7 @@
       <span class="v-time t-num" id="v-time">0:00.0</span>
       <div class="seek"><input type="range" min="0" max="1000" value="0" step="1" aria-label="Seek" data-on="viewer-seek" id="v-seek"><div class="track"><div class="fill" id="v-fill"></div><div class="knob" id="v-knob"></div></div></div>
       <span class="v-time t-num" id="v-dur">${dur ? RP.dur(dur) : ""}</span>
+      <button class="ibtn" data-act="viewer-loop" id="v-loop" aria-pressed="${looping()}" aria-label="Loop this video" aria-keyshortcuts="R" ${tip("Loop this video  R")}>${icon("loop")}</button>
       ${silent ? `<span class="ibtn is-off" role="img" aria-label="No audio track" ${tip("No audio track")}>${icon("mute")}</span>`
         : `<button class="ibtn" data-act="viewer-mute" aria-pressed="${muted}" aria-label="${muted ? "Unmute" : "Mute"}" ${tip("Mute  M")}>${icon(muted ? "mute" : "volume")}</button>`}
       <button class="ibtn" data-act="viewer-full" aria-label="Fullscreen" ${tip("Fullscreen  F")}>${icon("full")}</button>`;
@@ -333,6 +347,11 @@
     posts: () => {
       const d = detail(), posts = d.posts || [];
       const plan = `<button class="cell" data-act="ask" data-text="${esc(`Plan a post of ${d.id}: ralphy post plan ${d.id} --to <account>:<platform> --at <ISO time> --caption "<caption>"`)}">${icon("plus")}<span class="grow">Plan a post</span>${icon("send", "ic-s")}</button>`;
+      const cover = `<div class="sect">Cover</div><div class="group"><div class="cell row">
+        ${UI.thumb(d.cover_url)}
+        <button class="btn btn-sm" data-act="viewer-cover">${d.cover_url ? "Replace cover" : "Upload cover"}</button>
+        <button class="ibtn" data-act="copy" data-text="${esc(d.cover_path)}" data-toast="Cover path copied" aria-label="Copy cover path for the agent" ${tip("Copy cover path for the agent")}>${icon("copy", "ic-s")}</button>
+      </div></div>`;
       const many = new Set(posts.map((p) => p.account)).size > 1;
       const live = posts.filter((p) => p.status === "published").sort(UI.byPlatform);
       const rest = posts.filter((p) => p.status !== "published" && p.status !== "cancelled");
@@ -342,7 +361,7 @@
       return `${curves.length ? UI.retention(curves, length) : ""}
         ${live.length ? `<div class="pcards">${live.map((p) => UI.postCard(p, { account: many })).join("")}</div>` : ""}
         ${rest.length ? `<div class="sect">Upcoming<span class="n">${rest.length}</span></div><div class="list">${rest.map((p) => UI.postRow(p, { lead: "avatar", dest: "plat" })).join("")}</div>` : ""}
-        <div class="group ${posts.length ? "mt" : ""}">${plan}</div>`;
+        <div class="group ${posts.length ? "mt" : ""}">${plan}</div>${cover}`;
     },
     info: () => {
       const d = detail(), face = d.face || RP.face(d.account);
@@ -414,8 +433,44 @@
   A["viewer-pick-b"] = pick("b");
   A["viewer-ear"] = (el, e) => { e?.stopPropagation(); const c = vw().compare; if (!c) return; c.heard = el.dataset.side; if (state.muted) state.muted = false; applyMute(); paintStage(false); };
   A["viewer-tab"] = (el) => { vw().tab = el.dataset.v; paintTabs(); };
+  A["viewer-cover"] = () => {
+    const id = detail().id;
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/jpeg,image/png";
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file) return;
+      try {
+        const bitmap = await createImageBitmap(file);
+        const canvas = document.createElement("canvas");
+        canvas.width = 1080;
+        canvas.height = 1920;
+        const scale = Math.max(canvas.width / bitmap.width, canvas.height / bitmap.height);
+        const width = bitmap.width * scale, height = bitmap.height * scale;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(bitmap, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+        bitmap.close();
+        const image = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.94));
+        if (!image) throw new Error("Could not read the cover image");
+        await RP.post(`/api/content/${id.split("/").map(encodeURIComponent).join("/")}/cover`, image);
+        await RP.onChanges([{ type: "content", id, what: ["cover"] }]);
+        RP.toast("Cover saved");
+      } catch (e) { RP.toast(e.message || "Could not save the cover", "exclaim", "is-bad"); }
+    };
+    input.click();
+  };
   A["viewer-play"] = () => { if (!screens.length) return; if (playing()) pauseAll(); else playAll(); };
   A["viewer-mute"] = () => { state.muted = !state.muted; applyMute(); paintTransport(); };
+  /* on by default, as a feed plays it; turning it off is remembered for that video only */
+  A["viewer-loop"] = () => {
+    const id = vw()?.id; if (!id) return;
+    if (looping()) state.loops[id] = false; else delete state.loops[id];
+    RP.remember("viewer-loops", state.loops); applyLoop();
+    $("#v-loop")?.setAttribute("aria-pressed", String(looping()));
+  };
   A["viewer-full"] = () => { const el = vw().compare ? $("#v-frame") : $("#v-screens"); if (document.fullscreenElement) document.exitFullscreen?.(); else el?.requestFullscreen?.().catch(() => {}); };
   A["viewer-ret"] = (el, e) => {
     const d = durOf(master()); if (!d || !e) return;
@@ -426,6 +481,7 @@
   A["viewer-menu"] = (el) => {
     const d = detail(), s = vw().compare ? screenOf({ kind: "src", key: vw().compare.a }) : screenOf();
     RP.openMenu(el, `<button class="mi" data-act="copy" data-text="${esc(s.path || d.drag_path)}" data-toast="Path copied">${icon("copy", "ic-s")}<span class="mi-l">Copy path</span></button>
+      <button class="mi" data-act="series-from-video" data-id="${esc(d.id)}">${icon("stack", "ic-s")}<span class="mi-l">Series &amp; assets</span></button>
       <button class="mi" data-act="copy" data-text="${esc(d.path)}" data-toast="Folder path copied">${icon("folder", "ic-s")}<span class="mi-l">Copy folder path</span></button>
       <button class="mi" data-act="ask" data-text="${esc(context(d))}">${icon("send", "ic-s")}<span class="mi-l">Copy for the agent</span></button>
       ${s.src ? `<hr class="sep"><a class="mi" href="${esc(s.src)}" target="_blank" rel="noopener">${icon("ext", "ic-s")}<span class="mi-l">Open in a new tab</span></a>` : ""}`, { align: "right" });

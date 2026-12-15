@@ -13,14 +13,13 @@ platform user id the profile was first seen signed in as; a later session as ano
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from .. import files, model, paths
+from .. import _flock, files, model, paths
 from ..errors import RalphyError
 from . import platforms
 
@@ -211,21 +210,21 @@ def profile_lock(name: str) -> Iterator[Path]:
     fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _flock.lock(fd, blocking=False)
         except OSError:
-            holder = os.pread(fd, 64, 0).decode("ascii", "replace").strip()
+            holder = _flock.pread(fd, 64, 0).decode("ascii", "replace").strip()
             raise RalphyError(
                 "E_PROFILE_BUSY",
                 f"The browser profile {name} is in use" + (f" by process {holder}" if holder else ""),
                 "Close that browser window (or wait for the other ralphy command), then retry.",
             ) from None
         os.ftruncate(fd, 0)
-        os.pwrite(fd, str(os.getpid()).encode("ascii"), 0)
+        _flock.pwrite(fd, str(os.getpid()).encode("ascii"), 0)
         try:
             yield lock_path
         finally:
             os.ftruncate(fd, 0)
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            _flock.unlock(fd)
     finally:
         os.close(fd)
 

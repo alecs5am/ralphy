@@ -35,6 +35,7 @@ def snapshot(home: Path) -> dict[tuple, tuple | None]:
     state: dict[tuple, tuple | None] = {("library", "", "structure"): _stamp(home)}
     if not home.is_dir():
         return state
+    state[("series", "", "projects")] = _stamp(home / "projects.json")
     folders = [(a.slug, a.path) for a in model.list_accounts(home)]
     if (home / model.INBOX).is_dir():
         folders.append((model.INBOX, home / model.INBOX))
@@ -53,8 +54,14 @@ def snapshot(home: Path) -> dict[tuple, tuple | None]:
             cid = f"{slug}/{entry.name}"
             for what, name in _CONTENT_FILES:
                 state[("content", cid, what)] = _stamp(folder / name)
+            review = tuple(_stamp(folder / name) for name in model.REVIEW_FILES.values())
+            state[("content", cid, "review")] = review if any(review) else None
+            cover = model.cover_file(folder)
+            state[("content", cid, "cover")] = (cover.name, _stamp(cover)) if cover else None
             item = model.Content(account=slug, folder=entry.name, path=folder)
-            state[("content", cid, "work")] = (model.working_tree_stamp(item),)
+            work, activity = model.content_tree_stamps(item)
+            state[("content", cid, "work")] = (work,)
+            state[("content", cid, "activity")] = (activity,)
     return state
 
 
@@ -69,9 +76,14 @@ def diff(old: dict, new: dict) -> list[dict]:
     for (kind, ident), whats in sorted(changed.items()):
         if kind == "library":
             events.append({"type": "library"})
+        elif kind == "series":
+            events.append({"type": "series"})
         elif kind == "account":
             events.append({"type": "account", "account": ident, "what": sorted(whats)})
         else:
+            # More specific changes already make the client refresh the item's activity.
+            if len(whats) > 1:
+                whats.discard("activity")
             events.append({"type": "content", "id": ident, "what": sorted(whats)})
     return events
 

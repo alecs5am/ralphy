@@ -20,6 +20,8 @@ def content_summary(item: model.Content) -> dict:
         "number": item.number,
         "slug": item.slug,
         "title": meta.get("title") or item.slug,
+        **({"archived": True} if meta.get("panel_archived") else {}),
+        **item.review(),
         "path": str(item.path),
         **model.render_state(item),
         "versions": item.versions(),
@@ -55,6 +57,7 @@ def content_detail(item: model.Content) -> dict:
         "number": item.number,
         "slug": item.slug,
         "title": meta.get("title") or item.slug,
+        **item.review(),
         "path": str(item.path),
         "meta": meta,
         "body": body,
@@ -75,6 +78,8 @@ def render_label(state: dict) -> str:
 
 def run_new(args) -> Output:
     item, warnings = model.create_content(args.account, args.title, refs=args.ref)
+    if getattr(args, "series", None):
+        files.update_frontmatter(item.notes_path, {"series": args.series.strip()})
     data = {"content": content_summary(item), "warnings": warnings}
     return Output(data, f"Created {item.id}\n{item.path}")
 
@@ -146,6 +151,7 @@ def register(subparsers) -> None:
     new.add_argument("account", help="account slug, or inbox")
     new.add_argument("title", help="title; the folder slug is its kebab-case form")
     new.add_argument("--ref", action="append", default=[], help="reference path under the account folder, or URL")
+    new.add_argument("--series", help="account series name or format key for the panel")
     new.set_defaults(handler=run_new)
 
     listing = sub.add_parser("list", help="list content")

@@ -19,6 +19,7 @@ from ..commands.content import content_detail, content_summary
 from ..post.analytics import FIELDS as ANALYTICS_FIELDS
 from ..post.analytics import newest
 from ..post.platforms import post_id
+from ..post.posts import parse_time
 from .media import Probes, file_url, is_video, poster_url
 
 COLORS = ("d1", "d2", "d3", "d4", "d5")
@@ -170,6 +171,27 @@ def _post_counts(posts: list[dict]) -> dict:
     }
 
 
+def _published_views(posts: list[dict]) -> int | None:
+    return _sum([p["stats"] for p in posts if p.get("status") == "published" and p.get("stats")], "views")
+
+
+def _last_posted_ms(posts: list[dict]) -> int | None:
+    dates = (parse_time(p.get("posted_at")) for p in posts if p.get("status") == "published")
+    latest = max((d for d in dates if d is not None), default=None)
+    return int(latest.timestamp() * 1000) if latest else None
+
+
+def _posting_scope(posts: list[dict]) -> dict:
+    platforms: dict[str, list[dict]] = {}
+    for post in posts:
+        if post.get("platform"):
+            platforms.setdefault(post["platform"], []).append(post)
+    return {"posts": _post_counts(posts), "views": _published_views(posts), "last_posted_ms": _last_posted_ms(posts),
+            "posts_by_platform": {platform: {**_post_counts(rows), "views": _published_views(rows),
+                                             "last_posted_ms": _last_posted_ms(rows)}
+                                  for platform, rows in platforms.items()}}
+
+
 def _all_posts(home: Path, history: bool = False) -> dict[str, list[dict]]:
     """Every post with its stats, by content id; each row carries its `account`."""
     by_content: dict[str, list[dict]] = {}
@@ -182,39 +204,48 @@ def _all_posts(home: Path, history: bool = False) -> dict[str, list[dict]]:
 
 
 def _summary(item: model.Content, data: dict, home: Path, posts: list[dict], probe: dict | None,
-             faces: dict) -> dict:
+             faces: dict, activity_ns: int) -> dict:
     render = _render(data)
     versions = data["versions"]
     face = faces.get(item.account) or {}
     live = _live_url(item)
+    cover = file_url(model.cover_file(item.path), home, stamp=True)
+    by_account: dict[str, list[dict]] = {}
+    for post in posts:
+        by_account.setdefault(post["account"], []).append(post)
     data.update({
+        "updated_ms": activity_ns // 1_000_000,
         "state": "ready" if render and not data["render_stale"] else "work",
         "latest": versions[-1] if versions else None,
         "live": live is not None,
         "live_url": live,
         "media_url": file_url(render, home, stamp=True),
-        "poster": poster_url(render, home),
+        "poster": cover or poster_url(render, home),
         "drag_path": str(render) if render else str(item.path),
         "duration": (probe or {}).get("duration"),
         "audio": (probe or {}).get("audio"),
-        "posts": _post_counts(posts),
+        **_posting_scope(posts),
+        "posts_by_account": {slug: _posting_scope(rows) for slug, rows in by_account.items()},
         "post_accounts": sorted({p["account"] for p in posts if p.get("account") and p.get("status") != "cancelled"}),
-        "views": _sum([p["stats"] for p in posts if p.get("status") == "published" and p.get("stats")], "views"),
         "color": face.get("color"),
         "account_name": face.get("name"),
     })
     return data
 
 
-def content_list(home: Path, probes: Probes) -> dict:
+def content_list(home: Path, probes: Probes, snapshot: dict | None = None) -> dict:
     items = model.list_content(home=home)
     faces = account_faces(home)
     posts = _all_posts(home)
     summaries = {item.id: content_summary(item) for item in items}
     renders = {item.id: _render(summaries[item.id]) for item in items if summaries[item.id]["render"]}
     probed = probes.many(list(renders.values()))
-    out = [_summary(item, summaries[item.id], home, posts.get(item.id, []), probed.get(renders.get(item.id)), faces)
-           for item in items]
+    out = []
+    for item in items:
+        stamp = (snapshot or {}).get(("content", item.id, "activity"))
+        activity_ns = stamp[0] if stamp else model.content_tree_stamps(item)[1]
+        out.append(_summary(item, summaries[item.id], home, posts.get(item.id, []),
+                            probed.get(renders.get(item.id)), faces, activity_ns))
     return {"home": str(home), "content": out}
 
 
@@ -258,10 +289,14 @@ def content(home: Path, probes: Probes, account_slug: str, folder: str) -> dict:
                                   if (item.versions_dir / version["name"] / "index.html").is_file() else None)
     meta = detail["meta"]
     acct_path = item.account_path
+    cover = model.cover_file(item.path)
+    cover_url = file_url(cover, home, stamp=True)
     detail.update({
         "state": "ready" if render and not detail["render_stale"] else "work",
         "media_url": file_url(render, home, stamp=True),
-        "poster": poster_url(render, home),
+        "poster": cover_url or poster_url(render, home),
+        "cover_url": cover_url,
+        "cover_path": str(cover or item.path / "cover.jpg"),
         "duration": (probe or {}).get("duration"),
         "audio": (probe or {}).get("audio"),
         "drag_path": str(render) if render else str(item.path),

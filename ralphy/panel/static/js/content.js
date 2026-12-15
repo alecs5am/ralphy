@@ -4,76 +4,318 @@
   const RP = window.RP, { esc, icon } = RP, state = RP.state, data = RP.data, UI = RP.ui, V = RP.views, A = RP.actions;
   const c = state.content;
 
-  const POSTS = [["any", "Any"], ["planned", "Planned"], ["published", "Published"], ["none", "Not posted"]];
-  const SORTS = [["newest", "Newest"], ["title", "Title"], ["number", "Number"]];
+  const RENDERS = [["all", "All renders"], ["ready", "Ready", "ready"], ["work", "In work", "note"]];
+  const POSTS = [["any", "All"], ["drafts", "Drafts"], ["zernio", "Zernio"], ["published", "Posted"],
+    ["none", "Not posted", "circle", "muted"], ["planned", "Planned", "calendar", "accent"]];
+  const HINTS = {
+    drafts: "Unpublished videos outside the Zernio queue",
+    zernio: "Sent to Zernio, including posts awaiting sync",
+    none: "All unpublished videos, including scheduled posts",
+    planned: "Local plans, approved posts and uploads, including Zernio",
+  };
+  const PLATFORMS = [["all", "All"], ["instagram", "Instagram"], ["youtube", "YouTube"], ["tiktok", "TikTok"], ["x", "X"]];
+  const SORTS = [["work-order", "Work order"], ["newest", "Newest"], ["title", "Title"], ["number", "Number"]];
+  const REVIEWS = [["last", "Last"], ["in-place", "In place"], ["only", "Only disliked"]];
+  const APPROVALS = [["all", "All reviews"], ["liked", "Liked", "heart"], ["unreviewed", "Unreviewed", "unreviewed"]];
+  const LAYOUTS = [["grid", "Grid", "grid"], ["list", "List", "list"]];
+  const COMPACT_MENU = "content-filter-menu";
+  const ACCOUNT_MENU = "content-account-menu";
 
   /* an account's videos: the ones in its folder and every video posted or planned to it */
-  const inScope = (item) => state.scope === "all" || item.account === state.scope || (item.post_accounts || []).includes(state.scope);
-  const postMatch = (item) => c.posts === "any" || (c.posts === "planned" ? item.posts.planned > 0
-    : c.posts === "published" ? item.posts.published > 0 : !item.posts.planned && !item.posts.published && !item.posts.attention);
+  const inScope = (item) => !item.archived && !RP.account(item.account)?.archived &&
+    (state.scope === "all" || item.account === state.scope || (item.post_accounts || []).includes(state.scope));
+  const renderMatch = (item, view = c.view) => view === "all" || item.state === view;
+  const postMatch = (item, posts = c.posts) => {
+    switch (posts) {
+      case "drafts": return !item.posts.published && !item.zernio;
+      case "zernio": return !!item.zernio;
+      case "planned": return item.posts.planned > 0;
+      case "published": return item.posts.published > 0;
+      case "none": return !item.posts.published;
+      default: return true;
+    }
+  };
   const queryMatch = (item) => { const q = state.query.trim().toLowerCase(); return !q || `${item.title} ${item.id}`.toLowerCase().includes(q); };
   const byNewest = (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")) || b.number - a.number;
-  const SORT = { newest: byNewest, title: (a, b) => UI.shortTitle(a.title).localeCompare(UI.shortTitle(b.title)), number: (a, b) => a.account.localeCompare(b.account) || a.number - b.number };
-
-  RP.visibleItems = () => {
-    const base = (data.content || []).filter((item) => inScope(item) && postMatch(item) && queryMatch(item));
-    const list = c.view === "all" ? base : c.view === "posted" ? base.filter((item) => item.posts.published > 0) : base.filter((item) => item.state === c.view);
-    return [...list].sort(SORT[c.sort] ?? byNewest);
+  const GROUPS = ["Drafts", "In Zernio", "Posted", "Disliked"];
+  const workGroup = (item) => {
+    if (item.disliked && c.review !== "in-place") return 3;
+    if (item.zernio && c.posts !== "published") return 1;
+    return item.posts.published > 0 ? 2 : 0;
   };
-  const counts = () => {
-    const base = (data.content || []).filter((item) => inScope(item) && postMatch(item) && queryMatch(item));
-    return { all: base.length, ready: base.filter((i) => i.state === "ready").length, work: base.filter((i) => i.state === "work").length, posted: base.filter((i) => i.posts.published > 0).length };
+  const groupTime = (item, group) => {
+    if (group === 3) return item.disliked_ms ?? 0;
+    if (group === 2) return item.last_posted_ms ?? 0;
+    if (group === 1) return -Date.parse(item.zernio.scheduled_at) || 0;
+    return Math.max(item.updated_ms || 0, Date.parse(item.created_at) || 0);
+  };
+  const byWorkOrder = (a, b) => {
+    const first = workGroup(a), second = workGroup(b);
+    return first - second || groupTime(b, second) - groupTime(a, first) || a.id.localeCompare(b.id);
+  };
+  const SORT = { newest: byNewest, title: (a, b) => UI.shortTitle(a.title).localeCompare(UI.shortTitle(b.title)), number: (a, b) => a.account.localeCompare(b.account) || a.number - b.number };
+  const noPosts = { published: 0, planned: 0, attention: 0 };
+  const scopedItems = (id = null) => {
+    /* Use the same destination scope for receipts and publication counts. A cross-post
+       can be queued for one account or platform and still be a draft for another. */
+    const held = new Map(), now = Date.now();
+    for (const p of RP.allPosts()) {
+      if (!RP.inPostScope(p) || !RP.isZernioPost(p)) continue;
+      const prev = held.get(p.content);
+      const time = Date.parse(p.scheduled_at), previous = Date.parse(prev?.scheduled_at);
+      if (!prev || !Number.isFinite(previous) || (time > now && (previous <= now || time < previous))) held.set(p.content, p);
+    }
+    return (data.content || []).filter((item) => id ? item.id === id : inScope(item) && queryMatch(item)).map((item) => {
+      const account = state.scope === "all" ? item : item.posts_by_account?.[state.scope];
+      const scope = c.platform === "all" ? account : account?.posts_by_platform?.[c.platform];
+      const posts = c.platform === "all" ? scope?.posts : scope;
+      return { ...item, posts: posts || noPosts, views: scope?.views, last_posted_ms: scope?.last_posted_ms, zernio: held.get(item.id) };
+    });
+  };
+
+  RP.isDraft = (item) => postMatch(item, "drafts");
+  RP.viewerDraft = (id) => scopedItems(id).some(RP.isDraft);
+  const reviewMatch = (item) => {
+    if (c.approval === "liked") return !!item.liked;
+    if (c.approval === "unreviewed") return !item.liked && !item.disliked;
+    return c.review !== "only" || item.disliked;
+  };
+  const visible = (base) => {
+    const filtered = base.filter((item) => reviewMatch(item) && renderMatch(item) && postMatch(item));
+    if (c.sort === "work-order") return filtered.sort(byWorkOrder);
+    const compare = SORT[c.sort] ?? byNewest;
+    return filtered.sort((a, b) => {
+      if (c.review === "last" && !!a.disliked !== !!b.disliked) return a.disliked ? 1 : -1;
+      return compare(a, b);
+    });
+  };
+  RP.visibleItems = () => visible(scopedItems());
+  const withCounts = (options, items, match) => options.map(([value, name, glyph, tone]) =>
+    [value, name, glyph, tone, items.filter((item) => match(item, value)).length]);
+  const accountGroup = () => ({
+    label: "Account", glyph: "user", action: "scope", selected: state.scope, attr: "scope",
+    options: [["all", "All accounts"], ...(data.accounts || []).filter(a=>!a.archived).map((a) => [a.slug, a.name]),
+      ...(state.route.tab !== "schedule" && data.inbox?.videos ? [["inbox", "Inbox"]] : [])],
+  });
+  const platformGroup = () => ({ label: "Platform", glyph: "platforms", action: "content-platform", selected: c.platform, options: PLATFORMS });
+  const settings = (base) => [
+    accountGroup(), platformGroup(),
+    { label: "Render", glyph: "library", action: "content-view", selected: c.view,
+      options: withCounts(RENDERS, base.filter((item) => reviewMatch(item) && postMatch(item)), renderMatch) },
+    { label: "Posts", glyph: "calendar", action: "content-posts", selected: c.posts,
+      options: withCounts(POSTS, base.filter((item) => reviewMatch(item) && renderMatch(item)), postMatch) },
+    { label: "Disliked", glyph: "dislike", action: "content-review", selected: c.review, options: REVIEWS },
+    { label: "Sort", glyph: "sort", action: "content-sort", selected: c.sort, options: SORTS },
+    { label: "Layout", glyph: "grid", action: "content-layout", selected: c.layout, options: LAYOUTS },
+    { label: "Review", glyph: "heart", action: "content-approval", selected: c.approval, options: APPROVALS },
+  ];
+  const selection = ({ options, selected }) => options.find(([value]) => value === selected)?.[1] ?? options[0][1];
+  const optionIcon = (group, [value, , glyph]) => {
+    if (group.action === "content-platform") return RP.brand(value) || icon("platforms", "ic-s");
+    if (group.action === "scope" && value !== "all") return icon("user", "ic-s");
+    return glyph ? icon(glyph, "ic-s") : "";
+  };
+  const optionData = ({ action, attr = "v" }, value) => `data-act="${action}" data-${attr}="${esc(value)}"`;
+  UI.accountChoice = () => {
+    const group = accountGroup();
+    return `<button id="${ACCOUNT_MENU}" class="btn btn-sm content-account" type="button" data-act="${ACCOUNT_MENU}" aria-haspopup="menu" aria-expanded="false">
+      ${group.selected === "all" ? icon("accounts") : `<span class="account-initials" aria-hidden="true">${esc(RP.face(group.selected).monogram)}</span>`}<span class="ell">${esc(selection(group))}</span>${icon("down", "ic-s")}
+    </button>`;
+  };
+  const choices = (group) => `<div class="content-options" role="group" aria-label="${esc(group.label)}">${group.options.map((option) => {
+    const [value, name, , , count] = option;
+    const onlyIcon = group.action === "content-layout" || (group.action === "content-platform" && value !== "all");
+    const title = group.action === "content-layout" ? `${name} view` : name;
+    const hint = group.action === "content-posts" ? HINTS[value] : onlyIcon ? title : "";
+    return `<button id="${esc(`${group.action}-${value}`)}" class="content-option${onlyIcon ? " content-icon-option" : ""}" type="button" ${optionData(group, value)} aria-pressed="${group.selected === value}"
+      ${onlyIcon ? `aria-label="${esc(title)}"` : ""} ${UI.tip(hint)}>${optionIcon(group, option)}${onlyIcon ? "" : `<span>${esc(name)}</span>`}${count == null ? "" : `<span class="content-count">${count}</span>`}</button>`;
+  }).join("")}</div>`;
+  UI.platformChoice = () => choices(platformGroup());
+  UI.platformMenu = () => UI.select({ value: c.platform, act: "platform-pick", options: [["all", "All platforms"], ...PLATFORMS.slice(1)], label: "Platform", cls: "platform-select" });
+  const clearable = () => c.view !== "all" || c.posts !== "any" || c.platform !== "all" || c.approval !== "all" || c.review === "only" || state.query;
+  const toolbar = (base, total) => {
+    const [, , , posts, , sort, layout] = settings(base);
+    const primary = posts.options.slice(0, 4);
+    const extra = !primary.some(([v]) => v === c.posts);
+    const label = extra ? selection(posts) : c.review === "only" ? "Only disliked" : "Filters";
+    const active = extra || c.review === "only" || c.view === "work";
+    const filters = `<button id="${COMPACT_MENU}" class="btn content-filter-button${active ? " btn-tint" : ""}" type="button" data-act="${COMPACT_MENU}" aria-haspopup="menu" aria-expanded="false" aria-label="Filters" ${UI.tip("Filters and preferences")}>
+      ${icon("sliders")}<span>${esc(label)}</span>
+    </button>`;
+    const toggle = (id, name, glyph, hint, pressed, action, value) =>
+      `<button id="${id}-toggle" type="button" class="btn quick-filter" aria-pressed="${pressed}" data-act="${action}" data-v="${value}" ${UI.tip(hint)}>${icon(glyph)}<span>${name}</span></button>`;
+    const status = choices({ ...posts, options: primary });
+    const sortControl = UI.select({ value: c.sort, options: sort.options, act: "sort-pick", label: "Sort", cls: "popbtn-plain", align: "right", glyph: "sort" });
+    return `<div class="ctl content-ctl" id="ctl">
+      <div class="content-tools">
+        ${status}
+        <span class="content-total" role="status">${RP.plural(total, "video")}</span>
+        <div class="quick-filters">
+          ${toggle("ready", "Ready", "ready", "Only videos with a current render", c.view === "ready", "content-view", c.view === "ready" ? "all" : "ready")}
+          ${toggle("liked", "Liked", "heart", "Videos you approved with a heart", c.approval === "liked", "content-approval", c.approval === "liked" ? "all" : "liked")}
+          ${toggle("unreviewed", "Unreviewed", "unreviewed", "Videos without a like or dislike", c.approval === "unreviewed", "content-approval", c.approval === "unreviewed" ? "all" : "unreviewed")}
+        </div>
+        <div class="content-view-tools">${filters}${sortControl}${choices(layout)}</div>
+      </div>
+    </div>`;
   };
 
   V.content = () => {
     if (!data.content) return data.errors.content ? UI.empty({ iconName: "exclaim", title: "Can't read the library", text: data.errors.content.message }) : '<div class="skeleton grid">' + '<div class="card"><div class="poster"></div></div>'.repeat(10) + "</div>";
-    const n = counts(), list = RP.visibleItems();
-    const ctl = `<div class="ctl" id="ctl">${UI.seg({ key: "view", label: "Show", act: "content-view", value: c.view, options: [["all", "All", n.all], ["ready", "Ready", n.ready], ["work", "In work", n.work], ...(n.posted ? [["posted", "Posted", n.posted]] : [])] })}
-      <div class="ctl-actions">
-        <button class="ibtn" data-act="content-filter" aria-haspopup="menu" aria-label="Sort and filter" ${filtered() ? 'aria-pressed="true"' : ""} ${UI.tip("Sort and filter")}>${icon("sliders")}</button>
-      </div></div>`;
-    const chips = chipsHtml();
+    if (!data.accounts || data.errors.accounts) return UI.empty({ iconName: "exclaim", title: "Can't check the posting queue",
+      text: "Reload the accounts to see which videos are drafts.", actions: '<button class="btn" data-act="reload">Reload</button>' });
+    const base = scopedItems(), list = visible(base), ctl = toolbar(base, list.length);
+    const chips = [
+      state.query && `<span class="chip">${icon("search", "ic-s")}${esc(state.query)}<button data-act="search-clear" aria-label="Clear search">${icon("x", "ic-s")}</button></span>`,
+      c.view === "work" && `<span class="chip compact-render">In work<button data-act="content-view" data-v="all" aria-label="All renders">${icon("x", "ic-s")}</button></span>`,
+    ].filter(Boolean).join("");
+    const tags = chips ? `<div class="chips">${chips}</div>` : "";
     if (!data.content.length) return ctl + UI.empty({ iconName: "film", title: "No videos yet", text: "Ask the agent to copy a reference into a new video", actions: `<button class="btn btn-tint" data-act="ask" data-text="Find a trending reference for my account and reverse it into a new Ralphy video: ralphy trends --list, then ralphy content new.">${icon("send", "ic-s")}Copy for the agent</button>` });
-    if (!list.length) return ctl + chips + UI.empty({ iconName: "search", title: "Nothing here", text: "", actions: `<button class="btn" data-act="content-reset">Show all</button>` });
-    const body = c.layout === "list" ? `<div class="list">${list.map(UI.row).join("")}</div>` : `<div class="grid" id="grid">${list.map(UI.card).join("")}</div>`;
-    return ctl + chips + body;
-  };
-  const filtered = () => state.scope !== "all" || c.posts !== "any";
-  const chipsHtml = () => {
-    const chips = [];
-    if (state.scope !== "all") chips.push(`<span class="chip">${UI.dot(state.scope, false)}${esc(RP.face(state.scope).name)}<button data-act="scope" data-scope="all" aria-label="Show every account">${icon("x", "ic-s")}</button></span>`);
-    if (c.posts !== "any") chips.push(`<span class="chip">${esc(POSTS.find((p) => p[0] === c.posts)[1])}<button data-act="content-posts" data-v="any" aria-label="Any posts">${icon("x", "ic-s")}</button></span>`);
-    if (state.query) chips.push(`<span class="chip">${icon("search", "ic-s")}${esc(state.query)}<button data-act="search-clear" aria-label="Clear search">${icon("x", "ic-s")}</button></span>`);
-    return chips.length ? `<div class="chips">${chips.join("")}</div>` : "";
+    if (!list.length && c.review === "only") return ctl + tags + UI.empty({ iconName: "dislike",
+      title: "No disliked videos in this view", actions: '<button class="btn" data-act="content-review" data-v="last">Show all reviews</button>' });
+    if (!list.length && c.approval !== "all") return ctl + tags + UI.empty({
+      iconName: c.approval === "liked" ? "heart" : "unreviewed",
+      title: `No ${c.approval} ${c.posts === "drafts" ? "drafts" : "videos"} in this view`,
+      text: c.approval === "liked" ? "Select the heart next to a draft to mark it as approved." : "",
+      actions: '<button class="btn" data-act="content-approval" data-v="all">Show all reviews</button>' });
+    if (!list.length) return ctl + tags + UI.empty({ iconName: "search",
+      title: c.posts === "drafts" ? "No drafts match these filters" : c.posts === "zernio" ? "No videos in the Zernio queue" : "No matching videos",
+      actions: clearable() ? '<button class="btn" data-act="content-reset">Clear filters</button>'
+        : '<button class="btn" data-act="scope" data-scope="all">Show all accounts</button>' });
+    const rows = c.layout === "list";
+    const body = `<div class="${rows ? "list" : "grid"}"${rows ? "" : ' id="grid"'}>${list.map((item, index) => {
+      const group = workGroup(item);
+      const start = c.sort === "work-order" && (index === 0 || workGroup(list[index - 1]) !== group);
+      const heading = start ? `<h2 class="sect library-group">${GROUPS[group]}</h2>` : "";
+      return `${heading}<div class="${rows ? "review-row" : "review-card"}">${rows ? UI.row(item) : UI.card(item)}${UI.likeButton(item, RP.isDraft(item))}${UI.dislikeButton(item)}</div>`;
+    }).join("")}</div>`;
+    return ctl + tags + body;
   };
 
-  /* ---------- the filter menu: drill-in pages instead of a row of chips ---------- */
-  const scopes = () => [["all", "All accounts"], ...(data.accounts || []).map((a) => [a.slug, a.name]), ...(data.inbox?.videos ? [["inbox", "Inbox"]] : [])];
-  const page = {
-    root: () => `
-      <button class="mi" data-act="filter-page" data-page="sort">${icon("updown", "ic-s")}<span class="mi-l">Sort</span><span class="mi-r">${esc(SORTS.find((s) => s[0] === c.sort)?.[1])}${icon("right", "ic-s")}</span></button>
-      <button class="mi" data-act="filter-page" data-page="account"><span>${state.scope === "all" ? icon("user", "ic-s") : UI.dot(state.scope, false)}</span><span class="mi-l">Account</span><span class="mi-r"><span class="ell">${esc(state.scope === "all" ? "All" : RP.face(state.scope).name)}</span>${icon("right", "ic-s")}</span></button>
-      <button class="mi" data-act="filter-page" data-page="posts">${icon("publish", "ic-s")}<span class="mi-l">Posts</span><span class="mi-r">${esc(POSTS.find((p) => p[0] === c.posts)[1])}${icon("right", "ic-s")}</span></button>
-      <hr class="sep">
-      <button class="mi" role="menuitemradio" aria-checked="${c.layout === "grid"}" data-act="content-layout" data-v="grid">${icon("grid", "ic-s")}<span class="mi-l">Grid</span><span class="mi-r">${c.layout === "grid" ? icon("check", "ic-s") : ""}</span></button>
-      <button class="mi" role="menuitemradio" aria-checked="${c.layout === "list"}" data-act="content-layout" data-v="list">${icon("list", "ic-s")}<span class="mi-l">List</span><span class="mi-r">${c.layout === "list" ? icon("check", "ic-s") : ""}</span></button>`,
-    sort: () => back("Sort") + SORTS.map(([v, l]) => radio("content-sort", v, l, c.sort === v)).join(""),
-    account: () => back("Account") + scopes().map(([v, l]) => `<button class="mi" role="menuitemradio" aria-checked="${state.scope === v}" data-act="scope" data-scope="${esc(v)}"><span>${v === "all" ? "" : UI.dot(v, false)}</span><span class="mi-l">${esc(l)}</span><span class="mi-r">${state.scope === v ? icon("check", "ic-s") : ""}</span></button>`).join(""),
-    posts: () => back("Posts") + POSTS.map(([v, l]) => radio("content-posts", v, l, c.posts === v)).join(""),
+  /* ---------- settings menus ---------- */
+  const menuRoot = (groups) => groups.map((group) => `<button class="mi" type="button" role="menuitem" data-act="content-filter-group" data-group="${group.action}">
+      ${icon(group.glyph, "ic-s")}<span class="mi-l">${esc(group.label)}</span>
+      <span class="mi-r"><span class="ell">${esc(selection(group))}</span>${icon("right", "ic-s")}</span>
+    </button>`).join("") + (clearable()
+      ? `<hr class="sep"><button class="mi" type="button" role="menuitem" data-act="content-reset">${icon("x", "ic-s")}<span class="mi-l">Clear filters</span></button>` : "");
+  const menuOptions = (group) => group.options.map((option) => {
+    const [value, name, , , count] = option;
+    const selected = group.selected === value;
+    return `<button class="mi" type="button" role="menuitemradio" aria-checked="${selected}" ${optionData(group, value)}>
+      <span>${selected ? icon("check", "ic-s") : optionIcon(group, option)}</span><span class="mi-l ell">${esc(name)}</span>
+      ${count == null ? "" : `<span class="n">${count}</span>`}
+    </button>`;
+  }).join("");
+  const openSettings = (anchor, action, force = false) => {
+    const groups = action === "scope" ? [accountGroup()] : settings(scopedItems());
+    const group = groups.find((entry) => entry.action === action);
+    const compact = anchor.id === COMPACT_MENU;
+    const back = group && compact
+      ? `<button class="mi mi-back" type="button" role="menuitem" data-act="content-filter-group">${icon("left", "ic-s")}<span class="mi-l">${esc(group.label)}</span></button><hr class="sep">` : "";
+    RP.openMenu(anchor, group ? back + menuOptions(group) : menuRoot(groups),
+      { align: compact ? "right" : "left", cls: "menu-content-settings", force });
   };
-  const back = (title) => `<button class="mi mi-back" data-act="filter-page" data-page="root">${icon("left", "ic-s")}<span class="mi-l">${esc(title)}</span></button><hr class="sep">`;
-  const radio = (act, v, label, on) => `<button class="mi" role="menuitemradio" aria-checked="${on}" data-act="${act}" data-v="${esc(v)}"><span>${on ? icon("check", "ic-s") : ""}</span><span class="mi-l">${esc(label)}</span></button>`;
-  A["content-filter"] = (el) => RP.openMenu(el, page.root(), { align: "right", cls: "menu-filter" });
-  A["filter-page"] = (el) => RP.refreshMenu(page[el.dataset.page]());
+  A[COMPACT_MENU] = (el) => openSettings(el);
+  A[ACCOUNT_MENU] = (el) => openSettings(el, "scope");
+  A["content-filter-group"] = (el) => {
+    if (RP.menuAnchor?.id === COMPACT_MENU) openSettings(RP.menuAnchor, el.dataset.group, true);
+  };
+  new ResizeObserver(() => {
+    const anchor = RP.menuAnchor;
+    if (anchor?.id !== COMPACT_MENU && anchor?.id !== ACCOUNT_MENU) return;
+    const hadFocus = document.querySelector("#menus")?.contains(document.activeElement);
+    const target = anchor.getClientRects().length ? anchor
+      : document.getElementById(anchor.id === COMPACT_MENU ? ACCOUNT_MENU : COMPACT_MENU);
+    RP.closeMenu();
+    if (hadFocus) target?.focus({ preventScroll: true });
+  }).observe(document.querySelector("#panel"));
 
   /* ---------- actions ---------- */
-  const rerender = () => { RP.closeMenu(); RP.render(); };
-  A["content-view"] = (el) => { c.view = el.dataset.v; rerender(); };
-  A["content-sort"] = (el) => { c.sort = el.dataset.v; RP.remember("sort", c.sort); rerender(); };
-  A["content-posts"] = (el) => { c.posts = el.dataset.v; rerender(); };
-  A["content-layout"] = (el) => { c.layout = el.dataset.v; RP.remember("layout", c.layout); rerender(); };
-  A["content-reset"] = () => { c.view = "all"; c.posts = "any"; state.scope = "all"; state.query = ""; RP.remember("scope", "all"); rerender(); };
-  A["scope"] = (el) => { state.scope = el.dataset.scope; RP.remember("scope", state.scope); rerender(); };
+  const rerender = (el, focusId = el?.id) => {
+    const menuId = RP.menuAnchor?.id;
+    const target = menuId === COMPACT_MENU || menuId === ACCOUNT_MENU ? menuId : focusId;
+    const restoreFocus = target && document.activeElement === el;
+    RP.closeMenu();
+    RP.render();
+    document.getElementById("main").scrollTop = 0;
+    if (restoreFocus) document.getElementById(target)?.focus({ preventScroll: true });
+  };
+  A["content-view"] = (el) => { c.view = el.dataset.v; rerender(el); };
+  const rememberOrder = () => RP.remember("library-order", { sort: c.sort, review: c.review });
+  A["content-review"] = (el) => {
+    c.review = el.dataset.v;
+    if (c.review === "only") c.approval = "all";
+    rememberOrder();
+    rerender(el);
+  };
+  A["content-approval"] = (el) => {
+    c.approval = el.dataset.v;
+    if (c.review === "only") { c.review = "last"; rememberOrder(); }
+    rerender(el);
+  };
+  const saveReview = async (el, field) => {
+    const id = el.dataset.id, mark = el.dataset.mark === "true", key = `review:${id}`;
+    const before = RP.item(id) || data.details[id];
+    if (!before || state.busy[key]) return;
+    const like = field === "liked", action = like ? "content-like" : "content-dislike";
+    const opposite = like ? "content-dislike" : "content-like";
+    const restoreOpposite = mark && (like ? before.disliked : before.liked);
+    state.busy[key] = true;
+    try {
+      const result = await RP.post(`/api/content/${id.split("/").map(encodeURIComponent).join("/")}/review`, { [field]: mark });
+      const { liked, liked_ms, disliked, disliked_ms } = result;
+      for (const item of [RP.item(id), data.details[id]]) {
+        if (item) Object.assign(item, { liked, liked_ms, disliked, disliked_ms });
+      }
+      const focused = document.activeElement === el;
+      RP.render({ keepScroll: true });
+      if (state.viewer?.id === id) RP.viewerRefresh();
+      if (focused) {
+        const area = state.viewer ? "#v-top" : "#main";
+        const button = document.querySelector(`${area} [data-act="${action}"][data-id="${CSS.escape(id)}"]`);
+        (button || document.getElementById("main"))?.focus({ preventScroll: true });
+      }
+      const message = like ? (liked ? "Liked" : "Like removed") : (disliked ? "Marked as disliked" : "Dislike removed");
+      RP.toast(message, like && liked ? "heart" : "check", "", {
+        label: "Undo", act: restoreOpposite ? opposite : action, data: { id, mark: restoreOpposite ? true : !mark },
+      });
+    } catch (e) { RP.toast(e.message || "Could not save your review", "exclaim", "is-bad"); }
+    finally { delete state.busy[key]; }
+  };
+  A["content-like"] = (el) => saveReview(el, "liked");
+  A["content-dislike"] = (el) => saveReview(el, "disliked");
+  A["content-sort"] = (el) => { c.sort = el.dataset.v; rememberOrder(); rerender(el); };
+  A["sort-pick"] = ({ value }) => { c.sort = value; rememberOrder(); RP.render(); document.querySelector('[data-then="sort-pick"]')?.focus(); };
+  A["content-posts"] = (el) => { c.posts = el.dataset.v; rerender(el); };
+  A["content-platform"] = (el) => { c.platform = el.dataset.v; rerender(el); };
+  A["platform-pick"] = ({ value }) => { c.platform = value; RP.render(); document.querySelector('[data-then="platform-pick"]')?.focus(); };
+  A["content-layout"] = (el) => { c.layout = el.dataset.v; RP.remember("layout", c.layout); rerender(el); };
+  A["content-reset"] = (el) => {
+    c.approval = "all";
+    c.view = "all";
+    c.posts = "any";
+    c.platform = "all";
+    if (c.review === "only") { c.review = "last"; rememberOrder(); }
+    state.query = "";
+    state.searchOpen = false;
+    rerender(el, ACCOUNT_MENU);
+  };
+  A["scope"] = (el) => {
+    state.scope = el.dataset.scope;
+    RP.remember("scope", state.scope);
+    if (state.route.tab === "schedule") {
+      RP.closeMenu();
+      RP.go({ tab: "schedule", account: state.scope });
+    } else rerender(el);
+  };
+  A["show-drafts"] = () => {
+    c.approval = "all";
+    c.posts = "drafts";
+    c.view = "all";
+    if (c.review === "only") { c.review = "last"; rememberOrder(); }
+    state.query = "";
+    RP.go({ tab: "content" });
+  };
   A["open-item"] = (el) => { RP.stopPreview(); RP.openViewer(el.dataset.id, { tab: el.dataset.tab }); };
 
   /* ---------- hover preview: one muted clip at a time, after a short hover ---------- */

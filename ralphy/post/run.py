@@ -221,7 +221,8 @@ def _recover_stale(account: model.Account, platform: str, current: str) -> list[
 
     def change(rows: list[dict]) -> None:
         for row in rows:
-            if row.get("platform") == platform and row.get("status") == "uploading" and row.get("id") != current:
+            if (row.get("platform") == platform and row.get("status") == "uploading" and row.get("id") != current
+                    and not (row.get("error") or "").startswith("zernio:")):  # Zernio publishes those, not a run
                 row["status"] = "failed"
                 row["error"] = (f"a previous run stopped before the final click; `ralphy post run {row['id']}` "
                                 "retries it")

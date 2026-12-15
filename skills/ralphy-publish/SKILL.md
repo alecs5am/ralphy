@@ -66,6 +66,9 @@ A designed cover (a frame plus a title) is fine too; keep it 9:16 and keep text 
 which is what profile grids show. `cover.jpg` does not make the render stale. `run` sets it on
 Instagram (Cover photo), TikTok (Edit cover, Upload cover) and YouTube (thumbnail, where the channel
 has custom Shorts thumbnails); a platform that cannot take it uses a frame and the run prints a `note:`.
+In the panel, use the video's **Posts → Cover** to upload an image or copy its path for the agent.
+The image also becomes the Content card's poster. Publishing an Instagram Reel with Zernio uses the saved
+cover when available, otherwise it selects a frame from within the render.
 
 ## Caption
 

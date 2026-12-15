@@ -35,6 +35,7 @@ beats a one-liner.
 | Vocals and music apart | `stems <file>` | Demucs; installs PyTorch on first run; `--four` for drums, bass, other |
 | Cut a subject out | `matte <image or video>` | `--model u2net_human_seg` for people; `--key 00B140` for green screen |
 | Copy vs reference | `compare <ref> <copy>` | pair sheets, cut matching, still share, audio lag and correlation |
+| Script slop, pace, TTS traps | `script_lint <script.md>` | English and Russian; words per second per beat; see `ralphy-script` |
 
 ## Chains
 
